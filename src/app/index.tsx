@@ -1,6 +1,7 @@
 import { useAudioPlayer } from "expo-audio";
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, ImageSourcePropType, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 // As lixeiras do jogo
 type Lixeira = "papel" | "plastico" | "metal" | "vidro" | "comum";
@@ -9,32 +10,34 @@ type Lixeira = "papel" | "plastico" | "metal" | "vidro" | "comum";
 type Item = {
   nome: string;
   emoji: string;
+  imagem: ImageSourcePropType; // desenho do objeto
   lixeira: Lixeira; // a lixeira certa
   explicacao: string; // mensagem que aparece depois
 };
 
 const ITENS: Item[] = [
   // Plástico
-  { nome: "Garrafa PET", emoji: "🧴", lixeira: "plastico", explicacao: "Garrafa PET é plástico. Vai na lixeira vermelha." },
-  { nome: "Sacola plástica", emoji: "🛍️", lixeira: "plastico", explicacao: "Sacola plástica vai na lixeira vermelha." },
-  { nome: "Copo plástico limpo", emoji: "🥤", lixeira: "plastico", explicacao: "Copo plástico limpo é reciclável. Lixeira vermelha." },
+  { nome: "Garrafa PET", emoji: "🧴", imagem: require("../../assets/images/jogo/garrafa_pet.png"), lixeira: "plastico", explicacao: "Garrafa PET é plástico. Vai na lixeira vermelha." },
+  { nome: "Sacola plástica", emoji: "🛍️", imagem: require("../../assets/images/jogo/sacola.png"), lixeira: "plastico", explicacao: "Sacola plástica vai na lixeira vermelha." },
+  { nome: "Copo plástico limpo", emoji: "🥤", imagem: require("../../assets/images/jogo/copo_plastico.png"), lixeira: "plastico", explicacao: "Copo plástico limpo é reciclável. Lixeira vermelha." },
   // Papel
-  { nome: "Caixa de papelão", emoji: "📦", lixeira: "papel", explicacao: "Papelão limpo e seco é papel. Vai na lixeira azul." },
-  { nome: "Jornal", emoji: "📰", lixeira: "papel", explicacao: "Jornal é papel. Vai na lixeira azul." },
-  { nome: "Caderno usado", emoji: "📓", lixeira: "papel", explicacao: "Caderno usado é papel. Vai na lixeira azul." },
+  { nome: "Caixa de papelão", emoji: "📦", imagem: require("../../assets/images/jogo/caixa_papelao.png"), lixeira: "papel", explicacao: "Papelão limpo e seco é papel. Vai na lixeira azul." },
+  { nome: "Jornal", emoji: "📰", imagem: require("../../assets/images/jogo/jornal.png"), lixeira: "papel", explicacao: "Jornal é papel. Vai na lixeira azul." },
+  { nome: "Caderno usado", emoji: "📓", imagem: require("../../assets/images/jogo/caderno.png"), lixeira: "papel", explicacao: "Caderno usado é papel. Vai na lixeira azul." },
   // Metal
-  { nome: "Lata de extrato de tomate", emoji: "🥫", lixeira: "metal", explicacao: "Lata de conserva é metal. Lave e coloque na lixeira amarela." },
-  { nome: "Panela velha de alumínio", emoji: "🍳", lixeira: "metal", explicacao: "Panela de alumínio é metal. Lixeira amarela." },
+  { nome: "Lata de refrigerante", emoji: "🥤", imagem: require("../../assets/images/jogo/lata_refrigerante.png"), lixeira: "metal", explicacao: "Lata de refrigerante é de alumínio, que é metal. Vai na lixeira amarela." },
+  { nome: "Lata de extrato de tomate", emoji: "🥫", imagem: require("../../assets/images/jogo/lata_extrato.png"), lixeira: "metal", explicacao: "Lata de conserva é metal. Lave e coloque na lixeira amarela." },
+  { nome: "Panela velha de alumínio", emoji: "🍳", imagem: require("../../assets/images/jogo/panela.png"), lixeira: "metal", explicacao: "Panela de alumínio é metal. Lixeira amarela." },
   // Vidro
-  { nome: "Pote de vidro", emoji: "🫙", lixeira: "vidro", explicacao: "Pote de vidro limpo vai na lixeira verde." },
-  { nome: "Garrafa de vidro", emoji: "🍾", lixeira: "vidro", explicacao: "Garrafa de vidro vai na lixeira verde." },
+  { nome: "Pote de vidro", emoji: "🫙", imagem: require("../../assets/images/jogo/pote_vidro.png"), lixeira: "vidro", explicacao: "Pote de vidro limpo vai na lixeira verde." },
+  { nome: "Garrafa de vidro", emoji: "🍾", imagem: require("../../assets/images/jogo/garrafa_vidro.png"), lixeira: "vidro", explicacao: "Garrafa de vidro vai na lixeira verde." },
   // Pegadinhas: parecem recicláveis, mas não são
-  { nome: "Caixa de pizza engordurada", emoji: "🍕", lixeira: "comum", explicacao: "Pegadinha! Papelão com gordura não é reciclável: a gordura estraga o papel." },
-  { nome: "Papel higiênico usado", emoji: "🧻", lixeira: "comum", explicacao: "Pegadinha! Papel higiênico usado não é reciclável." },
-  { nome: "Espelho", emoji: "🪞", lixeira: "comum", explicacao: "Pegadinha! Espelho não se recicla junto com o vidro comum." },
-  { nome: "Esponja de cozinha", emoji: "🧽", lixeira: "comum", explicacao: "Pegadinha! Esponja de cozinha usada não é reciclável." },
-  { nome: "Xícara de cerâmica", emoji: "☕", lixeira: "comum", explicacao: "Pegadinha! Cerâmica parece vidro, mas não é reciclada junto com ele." },
-  { nome: "Foto revelada", emoji: "🖼️", lixeira: "comum", explicacao: "Pegadinha! Foto revelada tem produtos químicos e não vai no papel." },
+  { nome: "Caixa de pizza engordurada", emoji: "🍕", imagem: require("../../assets/images/jogo/caixa_pizza.png"), lixeira: "comum", explicacao: "Pegadinha! Papelão com gordura não é reciclável: a gordura estraga o papel." },
+  { nome: "Papel higiênico usado", emoji: "🧻", imagem: require("../../assets/images/jogo/papel_higienico.png"), lixeira: "comum", explicacao: "Pegadinha! Papel higiênico usado não é reciclável." },
+  { nome: "Espelho", emoji: "🪞", imagem: require("../../assets/images/jogo/espelho.png"), lixeira: "comum", explicacao: "Pegadinha! Espelho não se recicla junto com o vidro comum." },
+  { nome: "Esponja de cozinha", emoji: "🧽", imagem: require("../../assets/images/jogo/esponja.png"), lixeira: "comum", explicacao: "Pegadinha! Esponja de cozinha usada não é reciclável." },
+  { nome: "Xícara de cerâmica", emoji: "☕", imagem: require("../../assets/images/jogo/xicara.png"), lixeira: "comum", explicacao: "Pegadinha! Cerâmica parece vidro, mas não é reciclada junto com ele." },
+  { nome: "Foto revelada", emoji: "🖼️", imagem: require("../../assets/images/jogo/foto.png"), lixeira: "comum", explicacao: "Pegadinha! Foto revelada tem produtos químicos e não vai no papel." },
 ];
 
 const LIXEIRAS: { tipo: Lixeira; nome: string; cor: string }[] = [
@@ -71,55 +74,86 @@ function embaralhar<T>(lista: T[]): T[] {
   return copia;
 }
 
-// ===== MAPA =====
+// ===== MAPA DO BAIRRO =====
+// Cada letra é um pedaço do bairro:
+// C = casa   A = árvore   R = rua   S = calçada   G = grama da praça
+const BAIRRO = [
+  "CCSRRSCC",
+  "CCSRRSCC",
+  "SSSRRSSS",
+  "RRRRRRRR",
+  "RRRRRRRR",
+  "SSSRRSGG",
+  "CCSRRSGA",
+  "CCSRRSAG",
+];
 const COLUNAS = 8;
 const LINHAS = 8;
-const QUANTIDADE_OBJETOS = 8; // quantos objetos aparecem em cada partida
-const QUANTIDADE_ARVORES = 8; // árvores são obstáculos: não dá para passar
+const QUANTIDADE_OBJETOS = 8; // quantos objetos aparecem em cada partida (sorteados entre todos)
 
 type Posicao = { x: number; y: number };
 type ObjetoNoMapa = Item & Posicao & { id: number };
-type Mapa = { arvores: Posicao[]; objetos: ObjetoNoMapa[] };
+type Mapa = { objetos: ObjetoNoMapa[] };
 
-const INICIO: Posicao = { x: 0, y: 0 }; // onde o jogador começa
+const INICIO: Posicao = { x: 2, y: 2 }; // onde o jogador começa (na calçada)
+
+const IMG_JOGADOR = require("../../assets/images/jogo/jogador.png");
+const IMG_ARVORE = require("../../assets/images/jogo/arvore.png");
+const IMG_LIXEIRA = require("../../assets/images/jogo/lixeira.png");
+
+// Desenhos do chão do bairro
+const PISOS: Record<string, ImageSourcePropType> = {
+  rua: require("../../assets/images/cenario/rua.png"),
+  rua_h1: require("../../assets/images/cenario/rua_h1.png"),
+  rua_h2: require("../../assets/images/cenario/rua_h2.png"),
+  rua_v1: require("../../assets/images/cenario/rua_v1.png"),
+  rua_v2: require("../../assets/images/cenario/rua_v2.png"),
+  calcada: require("../../assets/images/cenario/calcada.png"),
+  grama: require("../../assets/images/cenario/grama.png"),
+  casa1: require("../../assets/images/cenario/casa1.png"),
+  casa2: require("../../assets/images/cenario/casa2.png"),
+  casa3: require("../../assets/images/cenario/casa3.png"),
+  casa4: require("../../assets/images/cenario/casa4.png"),
+};
 
 function mesmaPosicao(a: Posicao, b: Posicao) {
   return a.x === b.x && a.y === b.y;
 }
 
-// Confere se o jogador consegue chegar em todos os objetos (sem ficar preso pelas árvores)
-function todosAlcancaveis(arvores: Posicao[], objetos: Posicao[]) {
-  const visitados = new Set<string>([`${INICIO.x},${INICIO.y}`]);
-  const fila: Posicao[] = [INICIO];
-  while (fila.length > 0) {
-    const p = fila.shift()!;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const n = { x: p.x + dx, y: p.y + dy };
-      const chave = `${n.x},${n.y}`;
-      const fora = n.x < 0 || n.y < 0 || n.x >= COLUNAS || n.y >= LINHAS;
-      if (fora || visitados.has(chave) || arvores.some((a) => mesmaPosicao(a, n))) continue;
-      visitados.add(chave);
-      fila.push(n);
-    }
-  }
-  return objetos.every((o) => visitados.has(`${o.x},${o.y}`));
+// Casas e árvores bloqueiam o caminho
+function ehObstaculo(p: Posicao) {
+  const letra = BAIRRO[p.y][p.x];
+  return letra === "C" || letra === "A";
 }
 
-// Cria um mapa novo: espalha objetos e árvores em lugares sorteados
+// Escolhe o desenho do chão de cada pedaço do bairro
+function pisoDe(x: number, y: number): ImageSourcePropType {
+  const letra = BAIRRO[y][x];
+  if (letra === "C") return PISOS["casa" + (((x * 3 + y * 5) % 4) + 1)]; // casas de cores diferentes
+  if (letra === "G" || letra === "A") return PISOS.grama;
+  if (letra === "S") return PISOS.calcada;
+  // Rua: a faixa amarela fica no meio das duas pistas
+  const cruzamento = (x === 3 || x === 4) && (y === 3 || y === 4);
+  if (cruzamento) return PISOS.rua;
+  if (y === 3) return PISOS.rua_h1;
+  if (y === 4) return PISOS.rua_h2;
+  if (x === 3) return PISOS.rua_v1;
+  if (x === 4) return PISOS.rua_v2;
+  return PISOS.rua;
+}
+
+// Cria uma partida nova: espalha o lixo pela rua, calçada e praça
 function criarMapa(): Mapa {
   const livres: Posicao[] = [];
   for (let y = 0; y < LINHAS; y++) {
     for (let x = 0; x < COLUNAS; x++) {
-      if (!mesmaPosicao({ x, y }, INICIO)) livres.push({ x, y });
+      const p = { x, y };
+      if (!ehObstaculo(p) && !mesmaPosicao(p, INICIO)) livres.push(p);
     }
   }
-  while (true) {
-    const posicoes = embaralhar(livres);
-    const escolhidos = embaralhar(ITENS).slice(0, QUANTIDADE_OBJETOS);
-    const objetos = escolhidos.map((item, i) => ({ ...item, ...posicoes[i], id: i }));
-    const arvores = posicoes.slice(QUANTIDADE_OBJETOS, QUANTIDADE_OBJETOS + QUANTIDADE_ARVORES);
-    if (todosAlcancaveis(arvores, objetos)) return { arvores, objetos };
-  }
+  const posicoes = embaralhar(livres);
+  const escolhidos = embaralhar(ITENS).slice(0, QUANTIDADE_OBJETOS);
+  return { objetos: escolhidos.map((item, i) => ({ ...item, ...posicoes[i], id: i })) };
 }
 
 export default function Jogo() {
@@ -182,7 +216,7 @@ export default function Jogo() {
     if (objetoAtual) return; // não anda enquanto escolhe a lixeira
     const nova = { x: jogador.x + dx, y: jogador.y + dy };
     if (nova.x < 0 || nova.y < 0 || nova.x >= COLUNAS || nova.y >= LINHAS) return; // fora do mapa
-    if (mapa.arvores.some((a) => mesmaPosicao(a, nova))) return; // árvore no caminho
+    if (ehObstaculo(nova)) return; // casa ou árvore no caminho
     setJogador(nova);
     const achou = mapa.objetos.find((o) => mesmaPosicao(o, nova));
     if (achou) {
@@ -280,15 +314,18 @@ export default function Jogo() {
       <View style={estilos.tela}>
         <Text style={estilos.emoji}>♻️</Text>
         <Text style={estilos.titulo}>Coleta Game</Text>
-        <Text style={estilos.texto}>Ajude a limpar o bairro!</Text>
+        <Text style={estilos.texto}>Ajude a limpar o seu bairro!</Text>
         <View style={estilos.caixaRegras}>
           <Text style={estilos.texto}>1. Ande pelo mapa com as setas.</Text>
-          <Text style={estilos.texto}>2. Encontre os objetos jogados no chão.</Text>
+          <Text style={estilos.texto}>2. Encontre o lixo jogado na rua, na calçada e na praça.</Text>
           <Text style={estilos.texto}>3. Escolha a lixeira certa para cada um.</Text>
           <Text style={estilos.texto}>4. Cuidado com as pegadinhas! Nem tudo é reciclável.</Text>
         </View>
         <Pressable style={estilos.botao} onPress={comecar}>
-          <Text style={estilos.textoBotao}>Começar</Text>
+          <Text style={estilos.textoBotao}>Começar (2D)</Text>
+        </Pressable>
+        <Pressable style={[estilos.botao, { backgroundColor: CORES.azul }]} onPress={() => router.push("/jogo3d")}>
+          <Text style={[estilos.textoBotao, { color: CORES.branco }]}>Jogar em 3D (novo!) 🎮</Text>
         </Pressable>
       </View>
     );
@@ -321,29 +358,29 @@ export default function Jogo() {
         Pontos: {pontos} | Encontrados: {encontrados} de {QUANTIDADE_OBJETOS}
       </Text>
 
-      {/* O mapa: um quadriculado de grama */}
+      {/* O mapa do bairro */}
       <View style={estilos.mapa}>
         {Array.from({ length: LINHAS }).map((_, y) => (
           <View key={y} style={estilos.linhaMapa}>
             {Array.from({ length: COLUNAS }).map((_, x) => {
               const pos = { x, y };
-              let conteudo = "";
-              if (mesmaPosicao(pos, jogador)) conteudo = "🧒";
-              else if (mapa.arvores.some((a) => mesmaPosicao(a, pos))) conteudo = "🌳";
-              else conteudo = mapa.objetos.find((o) => mesmaPosicao(o, pos))?.emoji ?? "";
+              let desenho: ImageSourcePropType | null = null;
+              if (mesmaPosicao(pos, jogador)) desenho = IMG_JOGADOR;
+              else if (BAIRRO[y][x] === "A") desenho = IMG_ARVORE;
+              else desenho = mapa.objetos.find((o) => mesmaPosicao(o, pos))?.imagem ?? null;
               return (
                 <View
                   key={x}
                   style={[
                     estilos.celula,
-                    {
-                      width: tamanhoCelula,
-                      height: tamanhoCelula,
-                      backgroundColor: (x + y) % 2 === 0 ? "#CFE9A6" : "#BFE08C",
-                    },
+                    { width: tamanhoCelula, height: tamanhoCelula },
                   ]}
                 >
-                  <Text style={{ fontSize: tamanhoCelula * 0.6 }}>{conteudo}</Text>
+                  {/* Chão do bairro */}
+                  <Image source={pisoDe(x, y)} style={estilos.piso} />
+                  {desenho && (
+                    <Image source={desenho} style={{ width: tamanhoCelula * 0.85, height: tamanhoCelula * 0.85 }} />
+                  )}
                 </View>
               );
             })}
@@ -355,7 +392,7 @@ export default function Jogo() {
         // Pegou um objeto: escolher a lixeira
         <View style={estilos.painel}>
           <Text style={estilos.texto}>Você encontrou:</Text>
-          <Text style={estilos.emojiMedio}>{objetoAtual.emoji}</Text>
+          <Image source={objetoAtual.imagem} style={estilos.imagemObjeto} />
           <Text style={estilos.nomeItem}>{objetoAtual.nome}</Text>
           {mensagem === "" ? (
             <>
@@ -367,7 +404,7 @@ export default function Jogo() {
                     style={[estilos.lixeiraPequena, { backgroundColor: l.cor }]}
                     onPress={() => escolherLixeira(l.tipo)}
                   >
-                    <Text style={estilos.textoLixeiraPequena}>🗑️</Text>
+                    <Image source={IMG_LIXEIRA} style={estilos.iconeLixeira} />
                     <Text style={estilos.textoLixeiraPequena}>{l.nome}</Text>
                   </Pressable>
                 ))}
@@ -424,13 +461,15 @@ const estilos = StyleSheet.create({
   texto: { fontSize: 18, textAlign: "center", marginVertical: 4, color: CORES.preto },
   dica: { fontSize: 14, textAlign: "center", marginTop: 8, color: CORES.preto, maxWidth: 360 },
   emoji: { fontSize: 90, marginTop: 16 },
-  emojiMedio: { fontSize: 56 },
+  imagemObjeto: { width: 80, height: 80 },
+  iconeLixeira: { width: 30, height: 30 },
   nomeItem: { fontSize: 22, fontWeight: "bold", textAlign: "center", color: CORES.preto },
   logo: { backgroundColor: CORES.branco, borderRadius: 16, padding: 12, marginBottom: 8, width: "100%", maxWidth: 420, alignItems: "center" },
   logoImagem: { width: "100%", height: 100 },
   mapa: { marginTop: 8, borderWidth: 3, borderColor: CORES.preto, borderRadius: 8, overflow: "hidden" },
   linhaMapa: { flexDirection: "row" },
   celula: { alignItems: "center", justifyContent: "center" },
+  piso: { position: "absolute", width: "100%", height: "100%" },
   controles: { alignItems: "center", marginTop: 12 },
   linhaSetas: { flexDirection: "row" },
   seta: { width: 64, height: 64, margin: 4, borderRadius: 12, backgroundColor: CORES.branco, borderWidth: 2, borderColor: CORES.azul, alignItems: "center", justifyContent: "center" },
