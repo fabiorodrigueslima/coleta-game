@@ -176,28 +176,185 @@ function Cenario() {
   return <group>{pecas}</group>;
 }
 
-// Um saco de lixo com uma seta pulando em cima, para a criança achar
-function SacoDeLixo({ x, z }: { x: number; z: number }) {
+// ===== OBJETOS EM 3D (no mesmo estilo de blocos) =====
+// Atalhos para não repetir código
+function Caixa({ p, t, cor, op }: { p: number[]; t: number[]; cor: string; op?: number }) {
+  return (
+    <mesh position={p as any}>
+      <boxGeometry args={t as any} />
+      <meshLambertMaterial color={cor} transparent={op !== undefined} opacity={op ?? 1} />
+    </mesh>
+  );
+}
+function Cilindro({ p, r, h, cor, op, rot, rTopo }: { p: number[]; r: number; h: number; cor: string; op?: number; rot?: number[]; rTopo?: number }) {
+  return (
+    <mesh position={p as any} rotation={(rot ?? [0, 0, 0]) as any}>
+      <cylinderGeometry args={[rTopo ?? r, r, h, 12]} />
+      <meshLambertMaterial color={cor} transparent={op !== undefined} opacity={op ?? 1} />
+    </mesh>
+  );
+}
+
+function Modelo({ nome }: { nome: string }) {
+  switch (nome) {
+    case "Garrafa PET":
+      return (
+        <group>
+          <Cilindro p={[0, 0.45, 0]} r={0.25} h={0.9} cor="#BFE6FF" op={0.75} />
+          <Cilindro p={[0, 0.45, 0]} r={0.26} h={0.25} cor="#A9CF46" />
+          <Cilindro p={[0, 0.98, 0]} r={0.12} rTopo={0.1} h={0.18} cor="#BFE6FF" op={0.75} />
+          <Cilindro p={[0, 1.1, 0]} r={0.11} h={0.1} cor="#1E5BB8" />
+        </group>
+      );
+    case "Sacola plástica":
+      return (
+        <group>
+          <Caixa p={[0, 0.35, 0]} t={[0.7, 0.7, 0.4]} cor="#F4F4F4" />
+          <Caixa p={[-0.2, 0.8, 0]} t={[0.08, 0.25, 0.08]} cor="#F4F4F4" />
+          <Caixa p={[0.2, 0.8, 0]} t={[0.08, 0.25, 0.08]} cor="#F4F4F4" />
+          <Caixa p={[0, 0.92, 0]} t={[0.48, 0.08, 0.08]} cor="#F4F4F4" />
+        </group>
+      );
+    case "Copo plástico limpo":
+      return (
+        <group>
+          <Cilindro p={[0, 0.35, 0]} r={0.18} rTopo={0.26} h={0.7} cor="#FFFFFF" />
+          <Cilindro p={[0, 0.42, 0]} r={0.235} rTopo={0.245} h={0.08} cor="#D92B2B" />
+        </group>
+      );
+    case "Caixa de papelão":
+      return (
+        <group>
+          <Caixa p={[0, 0.35, 0]} t={[0.9, 0.7, 0.7]} cor="#C98B4E" />
+          <Caixa p={[0, 0.71, 0]} t={[0.92, 0.02, 0.15]} cor="#E8C08A" />
+        </group>
+      );
+    case "Jornal":
+      return (
+        <group>
+          <Caixa p={[0, 0.06, 0]} t={[0.8, 0.12, 0.6]} cor="#EFEFEF" />
+          <Caixa p={[0, 0.125, -0.15]} t={[0.6, 0.01, 0.12]} cor="#1B1B1B" />
+          <Caixa p={[-0.18, 0.125, 0.1]} t={[0.25, 0.01, 0.2]} cor="#9E9E9E" />
+        </group>
+      );
+    case "Caderno usado":
+      return (
+        <group>
+          <Caixa p={[0, 0.08, 0]} t={[0.6, 0.16, 0.8]} cor="#1E5BB8" />
+          <Caixa p={[0, 0.165, -0.1]} t={[0.35, 0.01, 0.18]} cor="#FFFFFF" />
+        </group>
+      );
+    case "Lata de refrigerante":
+      return (
+        <group>
+          <Cilindro p={[0, 0.35, 0]} r={0.2} h={0.7} cor="#D92B2B" />
+          <Cilindro p={[0, 0.72, 0]} r={0.18} h={0.04} cor="#C7C7C7" />
+          <Cilindro p={[0, 0.4, 0]} r={0.205} h={0.1} cor="#FFFFFF" />
+        </group>
+      );
+    case "Lata de extrato de tomate":
+      return (
+        <group>
+          <Cilindro p={[0, 0.3, 0]} r={0.25} h={0.6} cor="#D9D9D9" />
+          <Cilindro p={[0, 0.3, 0]} r={0.255} h={0.35} cor="#D92B2B" />
+        </group>
+      );
+    case "Panela velha de alumínio":
+      return (
+        <group>
+          <Cilindro p={[0, 0.25, 0]} r={0.4} h={0.5} cor="#C9CED6" />
+          <Caixa p={[0.6, 0.42, 0]} t={[0.4, 0.08, 0.1]} cor="#1B1B1B" />
+        </group>
+      );
+    case "Pote de vidro":
+      return (
+        <group>
+          <Cilindro p={[0, 0.35, 0]} r={0.28} h={0.7} cor="#CFEFFF" op={0.7} />
+          <Cilindro p={[0, 0.75, 0]} r={0.29} h={0.12} cor="#E6B800" />
+        </group>
+      );
+    case "Garrafa de vidro":
+      return (
+        <group>
+          <Cilindro p={[0, 0.4, 0]} r={0.22} h={0.8} cor="#2E9E44" op={0.85} />
+          <Cilindro p={[0, 0.95, 0]} r={0.08} h={0.3} cor="#2E9E44" op={0.85} />
+          <Cilindro p={[0, 1.12, 0]} r={0.09} h={0.06} cor="#E6B800" />
+          <Cilindro p={[0, 0.4, 0]} r={0.225} h={0.25} cor="#F2E6C9" />
+        </group>
+      );
+    case "Caixa de pizza engordurada":
+      return (
+        <group>
+          <Caixa p={[0, 0.08, 0]} t={[1.0, 0.16, 1.0]} cor="#D8B07A" />
+          <Cilindro p={[-0.2, 0.165, 0.15]} r={0.15} h={0.01} cor="#9C6B2E" />
+          <Cilindro p={[0.25, 0.165, -0.2]} r={0.1} h={0.01} cor="#9C6B2E" />
+        </group>
+      );
+    case "Papel higiênico usado":
+      return (
+        <group>
+          <Cilindro p={[0, 0.22, 0]} r={0.22} h={0.45} cor="#FFFFFF" rot={[0, 0, Math.PI / 2]} />
+          <Cilindro p={[0, 0.22, 0]} r={0.08} h={0.46} cor="#C9C9C9" rot={[0, 0, Math.PI / 2]} />
+        </group>
+      );
+    case "Espelho":
+      return (
+        <group>
+          <Caixa p={[0, 0.5, 0]} t={[0.6, 0.9, 0.08]} cor="#8E5A2B" />
+          <Caixa p={[0, 0.5, 0.045]} t={[0.45, 0.75, 0.01]} cor="#DDF3FF" />
+          <Caixa p={[0, 0.5, -0.045]} t={[0.45, 0.75, 0.01]} cor="#DDF3FF" />
+        </group>
+      );
+    case "Esponja de cozinha":
+      return (
+        <group>
+          <Caixa p={[0, 0.1, 0]} t={[0.6, 0.2, 0.4]} cor="#F5D33A" />
+          <Caixa p={[0, 0.25, 0]} t={[0.6, 0.1, 0.4]} cor="#2E9E44" />
+        </group>
+      );
+    case "Xícara de cerâmica":
+      return (
+        <group>
+          <Cilindro p={[0, 0.03, 0]} r={0.35} h={0.06} cor="#E4E4E4" />
+          <Cilindro p={[0, 0.27, 0]} r={0.18} rTopo={0.22} h={0.42} cor="#FFFFFF" />
+          <Caixa p={[0.28, 0.3, 0]} t={[0.1, 0.22, 0.06]} cor="#FFFFFF" />
+          <Cilindro p={[0, 0.36, 0]} r={0.205} rTopo={0.21} h={0.05} cor="#1E5BB8" />
+        </group>
+      );
+    case "Foto revelada":
+      return (
+        <group>
+          <Caixa p={[0, 0.4, 0]} t={[0.6, 0.7, 0.04]} cor="#FFFFFF" />
+          <Caixa p={[0, 0.47, 0.025]} t={[0.5, 0.45, 0.01]} cor="#8FD3FF" />
+          <Caixa p={[0, 0.3, 0.03]} t={[0.5, 0.12, 0.01]} cor="#2E9E44" />
+          <Caixa p={[0, 0.47, -0.025]} t={[0.5, 0.45, 0.01]} cor="#8FD3FF" />
+        </group>
+      );
+    default:
+      // se um objeto novo não tiver modelo ainda, aparece um saco de lixo
+      return <Caixa p={[0, 0.45, 0]} t={[0.9, 0.9, 0.9]} cor="#2B2B2B" />;
+  }
+}
+
+// O objeto jogado no chão, girando devagar, com uma seta amarela em cima
+function ObjetoNoChao({ x, z, nome }: { x: number; z: number; nome: string }) {
   const seta = useRef<any>(null);
+  const objeto = useRef<any>(null);
   useFrame(({ clock }: any) => {
+    const t = clock.getElapsedTime();
     if (seta.current) {
-      seta.current.position.y = 2.0 + Math.sin(clock.getElapsedTime() * 4) * 0.25;
-      seta.current.rotation.y = clock.getElapsedTime() * 2;
+      seta.current.position.y = 2.2 + Math.sin(t * 4) * 0.25;
+      seta.current.rotation.y = t * 2;
     }
+    if (objeto.current) objeto.current.rotation.y = t * 0.8; // gira devagar para a criança ver
   });
   return (
     <group position={[x, 0.25, z]}>
-      <mesh position={[0, 0.45, 0]}>
-        <boxGeometry args={[0.9, 0.9, 0.9]} />
-        <meshLambertMaterial color="#2B2B2B" />
-      </mesh>
-      <mesh position={[0, 1.0, 0]}>
-        <boxGeometry args={[0.35, 0.25, 0.35]} />
-        <meshLambertMaterial color="#2B2B2B" />
-      </mesh>
-      {/* seta amarela */}
-      <mesh ref={seta} position={[0, 2.0, 0]} rotation={[Math.PI, 0, 0]}>
-        <coneGeometry args={[0.35, 0.6, 4]} />
+      <group ref={objeto} scale={1.3}>
+        <Modelo nome={nome} />
+      </group>
+      <mesh ref={seta} position={[0, 2.2, 0]} rotation={[Math.PI, 0, 0]}>
+        <coneGeometry args={[0.3, 0.5, 4]} />
         <meshLambertMaterial color="#F5D33A" />
       </mesh>
     </group>
@@ -495,7 +652,7 @@ export default function Jogo3D() {
         <Chao />
         <Cenario />
         {lixos.map((l) => (
-          <SacoDeLixo key={l.id} x={l.x} z={l.z} />
+          <ObjetoNoChao key={l.id} x={l.x} z={l.z} nome={l.nome} />
         ))}
         <Personagem controle={controle} lixos={lixos} onAchou={achou} />
       </Canvas>
@@ -523,7 +680,7 @@ export default function Jogo3D() {
         <View style={estilos.fundoEscuro}>
           <View style={estilos.cartao}>
             <Text style={estilos.titulo}>Coleta Game 3D ♻️</Text>
-            <Text style={estilos.texto}>Ande pelo bairro e encontre os sacos de lixo com a seta amarela.</Text>
+            <Text style={estilos.texto}>Ande pelo bairro e encontre o lixo jogado no chão. Procure a seta amarela!</Text>
             <Text style={estilos.texto}>🕹️ Arraste a bolinha: para cima anda, para os lados vira.</Text>
             <Text style={estilos.textoPequeno}>No computador: setas do teclado ou W A S D.</Text>
             <Text style={estilos.subtitulo}>Você sabia? 💡</Text>
