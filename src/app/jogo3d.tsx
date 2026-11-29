@@ -4,7 +4,7 @@ import { useAudioPlayer } from "expo-audio";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { BAIRRO, CORES, embaralhar, Item, ITENS, Lixeira, LIXEIRAS, sortearMensagem } from "../jogo/dados";
+import { CORES, embaralhar, Item, ITENS, Lixeira, LIXEIRAS, sortearMensagem } from "../jogo/dados";
 
 // No computador usa a versão web do 3D; no celular, a versão nativa
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -13,8 +13,31 @@ const { Canvas, useFrame } = R3F;
 
 // ===== MEDIDAS DO MUNDO =====
 const TAM = 4; // cada pedaço do bairro tem 4 x 4 no mundo 3D
-const COLUNAS = 8;
-const LINHAS = 8;
+// ===== MAPA DO BAIRRO GRANDE (só do 3D) =====
+// C = casa   A = árvore   R = rua   S = calçada   G = grama   E = galpão da Ecolimpo
+// Parte de baixo (linhas 6 a 13): onde a criança começa e acha o lixo.
+// Parte de cima (linhas 0 a 5): onde fica a cooperativa, para a missão.
+const MAPA = [
+  "CCSRRSCCSEES", // 0  galpão da Ecolimpo
+  "CCSRRSCCSEES", // 1
+  "SSSRRSSSSSSS", // 2  calçada em frente ao galpão
+  "RRRRRRRRRRRR", // 3  rua de cima (o caminhão passa aqui)
+  "RRRRRRRRRRRR", // 4
+  "SSSRRSCCSCCS", // 5
+  "CCSRRSCCSCCS", // 6  começo do bairro inicial
+  "CCSRRSCCSCCS", // 7
+  "SSSRRSSSSSSS", // 8  a criança começa aqui
+  "RRRRRRRRRRRR", // 9  rua de baixo
+  "RRRRRRRRRRRR", // 10
+  "SSSRRSGGSGGS", // 11 praças
+  "CCSRRSGASGAG", // 12
+  "CCSRRSAGSCCC", // 13
+];
+const COLUNAS = 12;
+const LINHAS = 14;
+const RUAS_HORIZONTAIS = [3, 9]; // linha de cima de cada rua de duas pistas
+const RUAS_VERTICAIS = [3]; // coluna da esquerda de cada rua de duas pistas
+const PRIMEIRA_LINHA_DO_LIXO = 6; // o lixo só aparece no bairro inicial
 const QUANTIDADE_OBJETOS = 8;
 const VELOCIDADE = 6; // passos por segundo
 const GIRO = 2.6; // velocidade para virar
@@ -31,26 +54,33 @@ function letraEm(x: number, z: number) {
   const col = Math.floor(x / TAM + COLUNAS / 2);
   const lin = Math.floor(z / TAM + LINHAS / 2);
   if (col < 0 || lin < 0 || col >= COLUNAS || lin >= LINHAS) return "X"; // fora do bairro
-  return BAIRRO[lin][col];
+  return MAPA[lin][col];
 }
 // Pode andar? Confere em volta do personagem (para não entrar na parede)
 function podeAndar(x: number, z: number) {
   const r = 0.6;
   for (const [dx, dz] of [[r, r], [r, -r], [-r, r], [-r, -r]]) {
     const l = letraEm(x + dx, z + dz);
-    if (l === "C" || l === "A" || l === "X") return false;
+    if (l === "C" || l === "A" || l === "E" || l === "X") return false;
   }
   return true;
 }
 
-const INICIO = paraMundo(2, 2);
+const INICIO = paraMundo(2, 8);
+
+// O galpão ocupa as letras "E" (colunas 9 e 10, linhas 0 e 1)
+const GALPAO = { x: (9.5 - COLUNAS / 2 + 0.5) * TAM, z: (0.5 - LINHAS / 2 + 0.5) * TAM };
+const ENTREGA = { x: GALPAO.x, z: GALPAO.z + TAM * 1.5 }; // na calçada, em frente ao portão
+const DISTANCIA_ENTREGA = 2.6;
+const DISTANCIA_CAMINHAO = 3.2;
+const RUA_DO_CAMINHAO_Z = (3 - LINHAS / 2 + 0.5) * TAM; // pista de cima da rua de cima
 
 function espalharLixo(): Lixo[] {
   const livres: { x: number; z: number }[] = [];
-  for (let lin = 0; lin < LINHAS; lin++) {
+  for (let lin = PRIMEIRA_LINHA_DO_LIXO; lin < LINHAS; lin++) {
     for (let col = 0; col < COLUNAS; col++) {
-      const l = BAIRRO[lin][col];
-      if (l === "C" || l === "A" || (col === 2 && lin === 2)) continue;
+      const l = MAPA[lin][col];
+      if (l === "C" || l === "A" || l === "E" || (col === 2 && lin === 8)) continue;
       const p = paraMundo(col, lin);
       // um pouquinho fora do centro, para parecer jogado
       livres.push({ x: p.x + (Math.random() - 0.5) * 1.5, z: p.z + (Math.random() - 0.5) * 1.5 });
@@ -67,7 +97,7 @@ function Chao() {
   const pecas = [];
   for (let lin = 0; lin < LINHAS; lin++) {
     for (let col = 0; col < COLUNAS; col++) {
-      const l = BAIRRO[lin][col];
+      const l = MAPA[lin][col];
       const { x, z } = paraMundo(col, lin);
       const cor = l === "R" ? "#5A5F66" : l === "G" || l === "A" ? "#8CC152" : "#D9D6CF";
       const altura = l === "R" ? 0.1 : 0.25; // calçada um pouco mais alta que a rua
@@ -77,25 +107,25 @@ function Chao() {
           <meshLambertMaterial color={cor} />
         </mesh>
       );
-      // Faixa amarela no meio das ruas
-      if (l === "R") {
-        const cruzamento = (col === 3 || col === 4) && (lin === 3 || lin === 4);
-        if (!cruzamento && (lin === 3 || lin === 4)) {
-          pecas.push(
-            <mesh key={`f${col}-${lin}`} position={[x, 0.12, lin === 3 ? z + TAM / 2 : z - TAM / 2]}>
-              <boxGeometry args={[TAM * 0.45, 0.02, 0.25]} />
-              <meshLambertMaterial color="#F5D33A" />
-            </mesh>
-          );
-        }
-        if (!cruzamento && (col === 3 || col === 4)) {
-          pecas.push(
-            <mesh key={`g${col}-${lin}`} position={[col === 3 ? x + TAM / 2 : x - TAM / 2, 0.12, z]}>
-              <boxGeometry args={[0.25, 0.02, TAM * 0.45]} />
-              <meshLambertMaterial color="#F5D33A" />
-            </mesh>
-          );
-        }
+      if (l !== "R") continue;
+      // Faixa amarela no meio de cada rua (não desenha nos cruzamentos)
+      const ruaH = RUAS_HORIZONTAIS.find((r) => lin === r || lin === r + 1);
+      const ruaV = RUAS_VERTICAIS.find((c) => col === c || col === c + 1);
+      if (ruaH !== undefined && ruaV !== undefined) continue; // cruzamento
+      if (ruaH !== undefined) {
+        pecas.push(
+          <mesh key={`f${col}-${lin}`} position={[x, 0.12, lin === ruaH ? z + TAM / 2 : z - TAM / 2]}>
+            <boxGeometry args={[TAM * 0.45, 0.02, 0.25]} />
+            <meshLambertMaterial color="#F5D33A" />
+          </mesh>
+        );
+      } else if (ruaV !== undefined) {
+        pecas.push(
+          <mesh key={`g${col}-${lin}`} position={[col === ruaV ? x + TAM / 2 : x - TAM / 2, 0.12, z]}>
+            <boxGeometry args={[0.25, 0.02, TAM * 0.45]} />
+            <meshLambertMaterial color="#F5D33A" />
+          </mesh>
+        );
       }
     }
   }
@@ -167,13 +197,87 @@ function Cenario() {
   const pecas = [];
   for (let lin = 0; lin < LINHAS; lin++) {
     for (let col = 0; col < COLUNAS; col++) {
-      const l = BAIRRO[lin][col];
+      const l = MAPA[lin][col];
       const { x, z } = paraMundo(col, lin);
       if (l === "C") pecas.push(<Casa key={`h${col}-${lin}`} x={x} z={z} n={col * 3 + lin * 5} />);
       if (l === "A") pecas.push(<Arvore key={`a${col}-${lin}`} x={x} z={z} />);
     }
   }
-  return <group>{pecas}</group>;
+  return (
+    <group>
+      {pecas}
+      <Galpao />
+      <Caminhao />
+    </group>
+  );
+}
+
+// ===== GALPÃO DA COOPERATIVA ECOLIMPO =====
+function Galpao() {
+  return (
+    <group position={[GALPAO.x, 0, GALPAO.z]}>
+      {/* chão de cimento */}
+      <Caixa p={[0, 0.27, 0]} t={[7.8, 0.04, 7.8]} cor="#BDBDBD" />
+      {/* paredes */}
+      <Caixa p={[0, 2.3, -0.4]} t={[7.2, 4.0, 6.6]} cor="#F2F2F2" />
+      {/* faixa verde e telhado azul (cores da Ecolimpo) */}
+      <Caixa p={[0, 3.9, -0.4]} t={[7.3, 0.5, 6.7]} cor={CORES.verde} />
+      <Caixa p={[0, 4.55, -0.4]} t={[7.8, 0.4, 7.2]} cor={CORES.azul} />
+      {/* portão grande na frente */}
+      <Caixa p={[0, 1.7, 2.92]} t={[3.6, 2.8, 0.1]} cor="#4A4A4A" />
+      {[-1.2, -0.4, 0.4, 1.2].map((x) => (
+        <Caixa key={x} p={[x, 1.7, 2.98]} t={[0.08, 2.8, 0.04]} cor="#6E6E6E" />
+      ))}
+      {/* placa em cima do portão (azul e verde) */}
+      <Caixa p={[0, 3.45, 2.95]} t={[4.6, 0.8, 0.12]} cor={CORES.azul} />
+      <Caixa p={[-1.2, 3.45, 3.02]} t={[1.6, 0.3, 0.04]} cor={CORES.branco} />
+      <Caixa p={[0.9, 3.45, 3.02]} t={[1.8, 0.3, 0.04]} cor={CORES.verde} />
+      {/* fardos de material reciclável ao lado */}
+      <Caixa p={[-3.0, 0.75, 3.2]} t={[1.0, 1.0, 1.0]} cor="#C98B4E" />
+      <Caixa p={[-3.0, 1.75, 3.2]} t={[0.9, 1.0, 0.9]} cor="#BFE6FF" />
+      <Caixa p={[3.0, 0.75, 3.2]} t={[1.0, 1.0, 1.0]} cor="#C9CED6" />
+      <Caixa p={[3.0, 1.75, 3.2]} t={[0.9, 1.0, 0.9]} cor="#D92B2B" />
+    </group>
+  );
+}
+
+// ===== CAMINHÃO DA COLETA (passa pela rua) =====
+// Onde o caminhão está agora (o personagem usa para saber se chegou perto)
+const posicaoCaminhao = { x: 999, z: 999 };
+// Onde o jogador está agora (o mini-mapa usa)
+const posicaoJogador = { x: INICIO.x, z: INICIO.z, angulo: Math.PI };
+
+function Caminhao() {
+  const ref = useRef<any>(null);
+  const ladoDoMundo = (COLUNAS / 2) * TAM + 6;
+  useFrame(({ clock }: any) => {
+    if (!ref.current) return;
+    // anda devagar pela rua de cima e volta a aparecer do outro lado
+    const t = clock.getElapsedTime();
+    const x = ladoDoMundo - ((t * 3.0) % (ladoDoMundo * 2));
+    ref.current.position.set(x, 0.1, RUA_DO_CAMINHAO_Z);
+    posicaoCaminhao.x = x;
+    posicaoCaminhao.z = RUA_DO_CAMINHAO_Z;
+  });
+  return (
+    <group ref={ref} rotation={[0, -Math.PI / 2, 0]}>
+      {/* cabine azul */}
+      <Caixa p={[0, 1.2, 1.6]} t={[1.8, 1.6, 1.2]} cor={CORES.azul} />
+      <Caixa p={[0, 1.55, 2.21]} t={[1.5, 0.6, 0.02]} cor="#9AD3F5" />
+      {/* caçamba verde */}
+      <Caixa p={[0, 1.5, -0.6]} t={[2.0, 2.2, 3.0]} cor={CORES.verde} />
+      <Caixa p={[0, 1.5, -0.6]} t={[2.02, 0.3, 3.02]} cor={CORES.branco} />
+      {/* rodas */}
+      {[
+        [-0.95, 0.4, 1.5],
+        [0.95, 0.4, 1.5],
+        [-0.95, 0.4, -1.4],
+        [0.95, 0.4, -1.4],
+      ].map((p, i) => (
+        <Cilindro key={i} p={p} r={0.4} h={0.3} cor="#1B1B1B" rot={[0, 0, Math.PI / 2]} />
+      ))}
+    </group>
+  );
 }
 
 // ===== OBJETOS EM 3D (no mesmo estilo de blocos) =====
@@ -361,6 +465,20 @@ function ObjetoNoChao({ x, z, nome }: { x: number; z: number; nome: string }) {
   );
 }
 
+// Seta grande em cima do galpão, mostrando para onde ir
+function SetaGalpao() {
+  const ref = useRef<any>(null);
+  useFrame(({ clock }: any) => {
+    if (ref.current) ref.current.position.y = 7.5 + Math.sin(clock.getElapsedTime() * 3) * 0.5;
+  });
+  return (
+    <mesh ref={ref} position={[ENTREGA.x, 7.5, ENTREGA.z - 1]} rotation={[Math.PI, 0, 0]}>
+      <coneGeometry args={[1.0, 1.6, 4]} />
+      <meshLambertMaterial color="#F5D33A" />
+    </mesh>
+  );
+}
+
 // ===== PERSONAGEM (de blocos, com as cores da Ecolimpo) =====
 type Controle = { frente: number; girar: number; pausado: boolean };
 
@@ -368,10 +486,12 @@ function Personagem({
   controle,
   lixos,
   onAchou,
+  onEntregou,
 }: {
   controle: React.MutableRefObject<Controle>;
   lixos: Lixo[];
   onAchou: (l: Lixo) => void;
+  onEntregou: (onde: "cooperativa" | "caminhao") => void;
 }) {
   const corpo = useRef<any>(null);
   const pernaE = useRef<any>(null);
@@ -402,7 +522,21 @@ function Personagem({
         c.pausado = true;
         onAchou(perto);
       }
+      // Separou tudo? Pode entregar no galpão ou no caminhão!
+      if (lixos.length === 0) {
+        if (Math.hypot(ENTREGA.x - p.x, ENTREGA.z - p.z) < DISTANCIA_ENTREGA) {
+          c.pausado = true;
+          onEntregou("cooperativa");
+        } else if (Math.hypot(posicaoCaminhao.x - p.x, posicaoCaminhao.z - p.z) < DISTANCIA_CAMINHAO) {
+          c.pausado = true;
+          onEntregou("caminhao");
+        }
+      }
     }
+
+    posicaoJogador.x = p.x;
+    posicaoJogador.z = p.z;
+    posicaoJogador.angulo = p.angulo;
 
     if (corpo.current) {
       corpo.current.position.set(p.x, 0.25, p.z);
@@ -528,6 +662,61 @@ function Joystick({ controle }: { controle: React.MutableRefObject<Controle> }) 
   );
 }
 
+// ===== MINI-MAPA (canto da tela) =====
+const PIXEL = 9; // tamanho de cada pedaço do bairro no mini-mapa
+
+function MiniMapa({ lixos, mostrarDestino }: { lixos: Lixo[]; mostrarDestino: boolean }) {
+  // Atualiza o mini-mapa 8 vezes por segundo (é suficiente e não pesa)
+  const [, setTique] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTique((t) => t + 1), 125);
+    return () => clearInterval(id);
+  }, []);
+
+  // Converte posição do mundo 3D para pixels do mini-mapa
+  const paraTela = (x: number, z: number) => ({
+    left: (x / TAM + COLUNAS / 2) * PIXEL,
+    top: (z / TAM + LINHAS / 2) * PIXEL,
+  });
+  const cores: Record<string, string> = { R: "#5A5F66", S: "#D9D6CF", G: "#8CC152", A: "#2E9E44", C: "#C98B4E", E: CORES.azul };
+  const eu = paraTela(posicaoJogador.x, posicaoJogador.z);
+  const caminhao = paraTela(posicaoCaminhao.x, posicaoCaminhao.z);
+  const galpao = paraTela(GALPAO.x, GALPAO.z);
+  const caminhaoNaTela = caminhao.left > 0 && caminhao.left < COLUNAS * PIXEL;
+
+  return (
+    <View style={[estilos.miniMapa, { width: COLUNAS * PIXEL + 6, height: LINHAS * PIXEL + 6 }]}>
+      {MAPA.map((linha, lin) => (
+        <View key={lin} style={{ flexDirection: "row" }}>
+          {linha.split("").map((l, col) => (
+            <View key={col} style={{ width: PIXEL, height: PIXEL, backgroundColor: cores[l] ?? "#000" }} />
+          ))}
+        </View>
+      ))}
+      {/* cooperativa */}
+      <Text style={[estilos.iconeMini, { left: galpao.left - 6, top: galpao.top - 8 }]}>🏭</Text>
+      {/* lixo que falta pegar */}
+      {lixos.map((l) => {
+        const t = paraTela(l.x, l.z);
+        return <View key={l.id} style={[estilos.pontoLixo, { left: t.left - 3, top: t.top - 3 }]} />;
+      })}
+      {/* caminhão */}
+      {caminhaoNaTela && <Text style={[estilos.iconeMini, { left: caminhao.left - 7, top: caminhao.top - 8 }]}>🚛</Text>}
+      {/* destino piscando quando é hora da missão */}
+      {mostrarDestino && <View style={[estilos.destino, { left: galpao.left - 10, top: galpao.top + PIXEL - 4 }]} />}
+      {/* eu (com uma setinha para onde estou olhando) */}
+      <View
+        style={[
+          estilos.pontoEu,
+          { left: eu.left - 6, top: eu.top - 6, transform: [{ rotate: `${-posicaoJogador.angulo}rad` }] },
+        ]}
+      >
+        <View style={estilos.narizEu} />
+      </View>
+    </View>
+  );
+}
+
 // ===== TELA DO JOGO 3D =====
 export default function Jogo3D() {
   const controle = useRef<Controle>({ frente: 0, girar: 0, pausado: true });
@@ -623,8 +812,17 @@ export default function Jogo3D() {
     controle.current.pausado = false;
   }
 
+  function entregou(onde: "cooperativa" | "caminhao") {
+    controle.current.frente = 0;
+    controle.current.girar = 0;
+    tocar(somAcerto);
+    setEntregouOnde(onde);
+    setEntregue(true);
+  }
+
   function jogarDeNovo() {
     tocar(somClique);
+    setEntregue(false);
     setLixos(espalharLixo());
     setPontos(0);
     setEncontrados(0);
@@ -637,7 +835,10 @@ export default function Jogo3D() {
     setMusicaLigada(!musicaLigada);
   }
 
-  const acabou = comecou && lixos.length === 0;
+  const [entregue, setEntregue] = useState(false);
+  const [entregouOnde, setEntregouOnde] = useState<"cooperativa" | "caminhao">("cooperativa");
+  const levarParaCooperativa = comecou && lixos.length === 0 && !entregue; // falta só entregar
+  const acabou = entregue;
   useEffect(() => {
     if (acabou) controle.current.pausado = true;
   }, [acabou]);
@@ -654,8 +855,12 @@ export default function Jogo3D() {
         {lixos.map((l) => (
           <ObjetoNoChao key={l.id} x={l.x} z={l.z} nome={l.nome} />
         ))}
-        <Personagem controle={controle} lixos={lixos} onAchou={achou} />
+        {levarParaCooperativa && <SetaGalpao />}
+        <Personagem controle={controle} lixos={lixos} onAchou={achou} onEntregou={entregou} />
       </Canvas>
+
+      {/* Mini-mapa (canto de baixo, à direita) */}
+      {comecou && !atual && !acabou && <MiniMapa lixos={lixos} mostrarDestino={levarParaCooperativa} />}
 
       {/* Placar e música (em cima) */}
       <View style={estilos.topo}>
@@ -666,6 +871,16 @@ export default function Jogo3D() {
           <Text style={estilos.textoBotaoPequeno}>{musicaLigada ? "🔊" : "🔇"}</Text>
         </Pressable>
       </View>
+
+      {/* Aviso: levar para a cooperativa */}
+      {levarParaCooperativa && !atual && (
+        <View style={estilos.aviso}>
+          <Text style={estilos.textoAviso}>Tudo separado! 🎉 Missão: entregue o material!</Text>
+          <Text style={estilos.textoAvisoPequeno}>
+            Explore o bairro e encontre o galpão da Cooperativa Ecolimpo 🏭 ou alcance o caminhão da coleta 🚛.
+          </Text>
+        </View>
+      )}
 
       {/* Joystick (embaixo, à esquerda) */}
       {comecou && !atual && !acabou && (
@@ -731,6 +946,22 @@ export default function Jogo3D() {
             <Text style={estilos.texto}>
               Você acertou {pontos} de {QUANTIDADE_OBJETOS}.
             </Text>
+            <Image source={require("../../assets/images/logo-ecolimpo.png")} style={estilos.logo} resizeMode="contain" />
+            {entregouOnde === "cooperativa" ? (
+              <Text style={estilos.textoForte}>
+                Você levou tudo direto para a Cooperativa Ecolimpo! 🏭 Aqui o material é separado na esteira,
+                prensado e vendido para virar coisas novas.
+              </Text>
+            ) : (
+              <Text style={estilos.textoForte}>
+                Você entregou tudo para o caminhão da coleta seletiva! 🚛 Ele passa pelas ruas recolhendo os
+                recicláveis e leva tudo para a Cooperativa Ecolimpo.
+              </Text>
+            )}
+            <Text style={estilos.textoForte}>
+              Cada material separado vira trabalho e renda para famílias, e menos lixo no meio ambiente. Separar o
+              lixo é um gesto pequeno que muda o mundo. ♻️💚
+            </Text>
             <Pressable style={estilos.botao} onPress={jogarDeNovo}>
               <Text style={estilos.textoBotao}>Jogar de novo</Text>
             </Pressable>
@@ -746,6 +977,12 @@ export default function Jogo3D() {
 
 const estilos = StyleSheet.create({
   tela: { flex: 1, backgroundColor: "#8FD3FF" },
+  miniMapa: { position: "absolute", bottom: 24, right: 16, borderWidth: 3, borderColor: CORES.preto, borderRadius: 6, overflow: "hidden", backgroundColor: "#000" },
+  iconeMini: { position: "absolute", fontSize: 13 },
+  pontoLixo: { position: "absolute", width: 7, height: 7, borderRadius: 4, backgroundColor: "#F5D33A", borderWidth: 1, borderColor: "#000" },
+  pontoEu: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: "#FFFFFF", borderWidth: 2, borderColor: CORES.azul, alignItems: "center" },
+  narizEu: { position: "absolute", bottom: -5, width: 4, height: 6, backgroundColor: CORES.azul },
+  destino: { position: "absolute", width: 20, height: 8, borderRadius: 4, backgroundColor: "#F5D33A", borderWidth: 1, borderColor: "#000" },
   topo: { position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   placar: { backgroundColor: CORES.branco, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 20, borderWidth: 2, borderColor: CORES.azul, fontSize: 18, fontWeight: "bold", color: CORES.azul },
   botaoPequeno: { backgroundColor: CORES.branco, width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: CORES.azul, alignItems: "center", justifyContent: "center" },
@@ -756,6 +993,11 @@ const estilos = StyleSheet.create({
   legendaJoystick: { marginTop: 6, color: CORES.branco, fontWeight: "bold", fontSize: 14, textShadowColor: "#000", textShadowRadius: 4 },
   fundoEscuro: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center", padding: 16 },
   cartao: { backgroundColor: CORES.fundo, borderRadius: 16, padding: 20, maxWidth: 440, width: "100%", alignItems: "center", borderWidth: 3, borderColor: CORES.preto },
+  aviso: { position: "absolute", top: 70, left: 16, right: 16, backgroundColor: CORES.verde, borderRadius: 12, borderWidth: 3, borderColor: CORES.preto, padding: 10, alignItems: "center" },
+  textoAviso: { fontSize: 17, fontWeight: "bold", color: CORES.preto, textAlign: "center" },
+  textoAvisoPequeno: { fontSize: 14, color: CORES.preto, textAlign: "center" },
+  logo: { width: "100%", height: 70, marginVertical: 8 },
+  textoForte: { fontSize: 16, textAlign: "center", color: CORES.azul, fontWeight: "bold", marginVertical: 4 },
   titulo: { fontSize: 28, fontWeight: "bold", color: CORES.azul, marginBottom: 8, textAlign: "center" },
   subtitulo: { fontSize: 20, fontWeight: "bold", color: CORES.azul, marginTop: 12 },
   texto: { fontSize: 17, textAlign: "center", marginVertical: 4, color: CORES.preto },
