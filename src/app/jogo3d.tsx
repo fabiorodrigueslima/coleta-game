@@ -3,7 +3,7 @@ import type { ThreeElements } from "@react-three/fiber"; // só para o VS Code e
 import { useAudioPlayer } from "expo-audio";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { BAIRRO, CORES, embaralhar, Item, ITENS, Lixeira, LIXEIRAS, sortearMensagem } from "../jogo/dados";
 
 // No computador usa a versão web do 3D; no celular, a versão nativa
@@ -327,6 +327,50 @@ function Personagem({
   );
 }
 
+// ===== JOYSTICK (arrastar o dedo para andar) =====
+const RAIO_JOYSTICK = 55; // até onde a bolinha pode ir
+
+function Joystick({ controle }: { controle: React.MutableRefObject<Controle> }) {
+  const [bolinha, setBolinha] = useState({ x: 0, y: 0 });
+
+  function soltar() {
+    setBolinha({ x: 0, y: 0 });
+    controle.current.frente = 0;
+    controle.current.girar = 0;
+  }
+
+  const toque = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderMove: (_e, g) => {
+        let dx = g.dx;
+        let dy = g.dy;
+        const distancia = Math.hypot(dx, dy);
+        // não deixa a bolinha sair do círculo
+        if (distancia > RAIO_JOYSTICK) {
+          dx = (dx / distancia) * RAIO_JOYSTICK;
+          dy = (dy / distancia) * RAIO_JOYSTICK;
+        }
+        setBolinha({ x: dx, y: dy });
+        // para cima = andar para frente | para os lados = virar
+        const frente = -dy / RAIO_JOYSTICK;
+        const girar = -dx / RAIO_JOYSTICK;
+        controle.current.frente = Math.abs(frente) < 0.2 ? 0 : frente; // zona morta: evita andar sem querer
+        controle.current.girar = Math.abs(girar) < 0.2 ? 0 : girar * 0.8;
+      },
+      onPanResponderRelease: soltar,
+      onPanResponderTerminate: soltar,
+    })
+  ).current;
+
+  return (
+    <View style={estilos.joystickBase} {...toque.panHandlers}>
+      <View style={[estilos.joystickBolinha, { transform: [{ translateX: bolinha.x }, { translateY: bolinha.y }] }]} />
+    </View>
+  );
+}
+
 // ===== TELA DO JOGO 3D =====
 export default function Jogo3D() {
   const controle = useRef<Controle>({ frente: 0, girar: 0, pausado: true });
@@ -441,19 +485,6 @@ export default function Jogo3D() {
     if (acabou) controle.current.pausado = true;
   }, [acabou]);
 
-  // Botão que funciona enquanto o dedo está apertando
-  function BotaoSegurar({ texto, campo, valor }: { texto: string; campo: "frente" | "girar"; valor: number }) {
-    return (
-      <Pressable
-        style={estilos.seta}
-        onPressIn={() => (controle.current[campo] = valor)}
-        onPressOut={() => (controle.current[campo] = 0)}
-      >
-        <Text style={estilos.textoSeta}>{texto}</Text>
-      </Pressable>
-    );
-  }
-
   return (
     <View style={estilos.tela}>
       <Canvas camera={{ position: [INICIO.x, 4.5, INICIO.z - 6], fov: 60 }} style={{ flex: 1 }}>
@@ -479,15 +510,11 @@ export default function Jogo3D() {
         </Pressable>
       </View>
 
-      {/* Controles (embaixo) */}
+      {/* Joystick (embaixo, à esquerda) */}
       {comecou && !atual && !acabou && (
-        <View style={estilos.controles}>
-          <BotaoSegurar texto="↺" campo="girar" valor={1} />
-          <View>
-            <BotaoSegurar texto="⬆️" campo="frente" valor={1} />
-            <BotaoSegurar texto="⬇️" campo="frente" valor={-1} />
-          </View>
-          <BotaoSegurar texto="↻" campo="girar" valor={-1} />
+        <View style={estilos.areaJoystick}>
+          <Joystick controle={controle} />
+          <Text style={estilos.legendaJoystick}>Arraste para andar</Text>
         </View>
       )}
 
@@ -497,7 +524,7 @@ export default function Jogo3D() {
           <View style={estilos.cartao}>
             <Text style={estilos.titulo}>Coleta Game 3D ♻️</Text>
             <Text style={estilos.texto}>Ande pelo bairro e encontre os sacos de lixo com a seta amarela.</Text>
-            <Text style={estilos.texto}>⬆️ ⬇️ andam para frente e para trás. ↺ ↻ viram o personagem.</Text>
+            <Text style={estilos.texto}>🕹️ Arraste a bolinha: para cima anda, para os lados vira.</Text>
             <Text style={estilos.textoPequeno}>No computador: setas do teclado ou W A S D.</Text>
             <Text style={estilos.subtitulo}>Você sabia? 💡</Text>
             <Text style={estilos.texto}>{dica}</Text>
@@ -566,9 +593,10 @@ const estilos = StyleSheet.create({
   placar: { backgroundColor: CORES.branco, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 20, borderWidth: 2, borderColor: CORES.azul, fontSize: 18, fontWeight: "bold", color: CORES.azul },
   botaoPequeno: { backgroundColor: CORES.branco, width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: CORES.azul, alignItems: "center", justifyContent: "center" },
   textoBotaoPequeno: { fontSize: 20 },
-  controles: { position: "absolute", bottom: 20, left: 0, right: 0, flexDirection: "row", justifyContent: "center", alignItems: "center" },
-  seta: { width: 70, height: 70, margin: 6, borderRadius: 35, backgroundColor: "rgba(255,255,255,0.85)", borderWidth: 3, borderColor: CORES.azul, alignItems: "center", justifyContent: "center" },
-  textoSeta: { fontSize: 30, color: CORES.azul, fontWeight: "bold" },
+  areaJoystick: { position: "absolute", bottom: 24, left: 24, alignItems: "center" },
+  joystickBase: { width: 140, height: 140, borderRadius: 70, backgroundColor: "rgba(255,255,255,0.35)", borderWidth: 3, borderColor: CORES.azul, alignItems: "center", justifyContent: "center" },
+  joystickBolinha: { width: 64, height: 64, borderRadius: 32, backgroundColor: CORES.verde, borderWidth: 3, borderColor: CORES.preto },
+  legendaJoystick: { marginTop: 6, color: CORES.branco, fontWeight: "bold", fontSize: 14, textShadowColor: "#000", textShadowRadius: 4 },
   fundoEscuro: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center", padding: 16 },
   cartao: { backgroundColor: CORES.fundo, borderRadius: 16, padding: 20, maxWidth: 440, width: "100%", alignItems: "center", borderWidth: 3, borderColor: CORES.preto },
   titulo: { fontSize: 28, fontWeight: "bold", color: CORES.azul, marginBottom: 8, textAlign: "center" },
