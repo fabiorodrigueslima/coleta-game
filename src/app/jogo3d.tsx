@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { memo, useEffect, useRef, useState } from "react";
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { CORES, embaralhar, Item, ITENS, Lixeira, LIXEIRAS, sortearMensagem } from "../jogo/dados";
+import TelaCooperativa from "../jogo/TelaCooperativa";
 
 // No computador usa a versão web do 3D; no celular, a versão nativa
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -757,6 +758,9 @@ export default function Jogo3D() {
   const [comecou, setComecou] = useState(false);
   const [dica] = useState(() => sortearMensagem());
   const [musicaLigada, setMusicaLigada] = useState(true);
+  // recicláveis que a criança separou certo (vão para a esteira da cooperativa)
+  const [separados, setSeparados] = useState<Item[]>([]);
+  const [viuCooperativa, setViuCooperativa] = useState(false);
 
   const somAcerto = useAudioPlayer(require("../../assets/sounds/acerto.wav"));
   const somErro = useAudioPlayer(require("../../assets/sounds/erro.wav"));
@@ -843,6 +847,7 @@ export default function Jogo3D() {
     if (tipo === atual.lixeira) {
       tocar(somAcerto);
       setPontos(pontos + 1);
+      if (atual.lixeira !== "comum") setSeparados([...separados, atual]);
       setAcertou(true);
       setMensagem("Muito bem! ♻️ " + atual.explicacao);
     } else {
@@ -874,6 +879,8 @@ export default function Jogo3D() {
   function jogarDeNovo() {
     tocar(somClique);
     setEntregue(false);
+    setViuCooperativa(false);
+    setSeparados([]);
     setLixos(espalharLixo());
     setPontos(0);
     setEncontrados(0);
@@ -997,8 +1004,21 @@ export default function Jogo3D() {
         </View>
       )}
 
+      {/* Na cooperativa: esteira e quanto o material vale */}
+      {acabou && !viuCooperativa && (
+        <TelaCooperativa
+          separados={separados}
+          onde={entregouOnde}
+          onCaiu={() => tocar(somClique)}
+          onContinuar={() => {
+            tocar(somClique);
+            setViuCooperativa(true);
+          }}
+        />
+      )}
+
       {/* Fim de jogo */}
-      {acabou && (
+      {acabou && viuCooperativa && (
         <View style={estilos.fundoEscuro}>
           <View style={estilos.cartao}>
             <Text style={estilos.titulo}>Bairro limpinho! 🎉</Text>
@@ -1008,8 +1028,8 @@ export default function Jogo3D() {
             <Image source={require("../../assets/images/logo-ecolimpo.png")} style={estilos.logo} resizeMode="contain" />
             {entregouOnde === "cooperativa" ? (
               <Text style={estilos.textoForte}>
-                Você levou tudo direto para a Cooperativa Ecolimpo! 🏭 Aqui o material é separado na esteira,
-                prensado e vendido para virar coisas novas.
+                Você levou tudo direto para a Cooperativa Ecolimpo! 🏭 Depois da esteira, o material é prensado e
+                vendido para virar coisas novas.
               </Text>
             ) : (
               <Text style={estilos.textoForte}>
