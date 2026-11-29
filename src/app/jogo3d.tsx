@@ -19,8 +19,8 @@ const TAM = 4; // cada pedaço do bairro tem 4 x 4 no mundo 3D
 // Parte de baixo (linhas 6 a 13): onde a criança começa e acha o lixo.
 // Parte de cima (linhas 0 a 5): onde fica a cooperativa, para a missão.
 const MAPA = [
-  "CCSRRSCCSEES", // 0  galpão da Ecolimpo
-  "CCSRRSCCSEES", // 1
+  "CCSRRSCCEEEE", // 0  galpão da Ecolimpo (dá para entrar!)
+  "CCSRRSCCEEEE", // 1
   "SSSRRSSSSSSS", // 2  calçada em frente ao galpão
   "RRRRRRRRRRRR", // 3  rua de cima (o caminhão passa aqui)
   "RRRRRRRRRRRR", // 4
@@ -62,17 +62,50 @@ function podeAndar(x: number, z: number) {
   const r = 0.6;
   for (const [dx, dz] of [[r, r], [r, -r], [-r, r], [-r, -r]]) {
     const l = letraEm(x + dx, z + dz);
-    if (l === "C" || l === "A" || l === "E" || l === "X") return false;
+    if (l === "C" || l === "A" || l === "X") return false;
+    if (l === "E" && !livreNoGalpao(x + dx, z + dz)) return false;
   }
   return true;
 }
 
 const INICIO = paraMundo(2, 8);
 
-// O galpão ocupa as letras "E" (colunas 9 e 10, linhas 0 e 1)
+// ===== GALPÃO (dá para entrar) =====
+// Ocupa as letras "E" (colunas 8 a 11, linhas 0 e 1): 16 de largura por 8 de fundo
 const GALPAO = { x: (9.5 - COLUNAS / 2 + 0.5) * TAM, z: (0.5 - LINHAS / 2 + 0.5) * TAM };
-const ENTREGA = { x: GALPAO.x, z: GALPAO.z + TAM * 1.5 }; // na calçada, em frente ao portão
-const DISTANCIA_ENTREGA = 2.6;
+const G_LARG = 16; // largura (de um lado ao outro)
+const G_FUNDO = 8; // do portão até a parede do fundo
+const G_PAREDE = 0.4; // grossura da parede
+const G_PORTAO = 4.4; // largura do portão aberto
+// Coisas dentro do galpão onde não dá para passar por cima (medidas a partir do centro do galpão)
+const OBSTACULOS = [
+  { x: 0, z: -1.6, larg: 15.2, fundo: 1.9 }, // esteira (vai de parede a parede: ninguém passa para trás)
+  { x: -6.6, z: 2.6, larg: 1.6, fundo: 1.6 }, // fardo de papelão
+  { x: 6.6, z: 2.6, larg: 1.6, fundo: 1.6 }, // fardo de latinhas
+  { x: 6.6, z: -2.8, larg: 1.6, fundo: 1.6 }, // bag de plástico
+];
+// Quadrado amarelo onde a criança deixa o material (no começo da esteira)
+const ENTREGA = { x: GALPAO.x - 4.6, z: GALPAO.z + 0.3 };
+const DISTANCIA_ENTREGA = 1.6;
+
+// Está dentro das paredes do galpão?
+function noGalpao(x: number, z: number) {
+  return Math.abs(x - GALPAO.x) < G_LARG / 2 && Math.abs(z - GALPAO.z) < G_FUNDO / 2;
+}
+// Dentro do galpão: pode pisar aqui? (não pode na parede nem nas máquinas; no portão pode)
+function livreNoGalpao(x: number, z: number) {
+  const lx = x - GALPAO.x;
+  const lz = z - GALPAO.z;
+  const meioL = G_LARG / 2 - G_PAREDE;
+  const meioF = G_FUNDO / 2 - G_PAREDE;
+  const noPortao = Math.abs(lx) < G_PORTAO / 2 && lz > 0;
+  const dentro = Math.abs(lx) < meioL && Math.abs(lz) < meioF;
+  if (!dentro && !noPortao) return false;
+  for (const o of OBSTACULOS) {
+    if (Math.abs(lx - o.x) < o.larg / 2 && Math.abs(lz - o.z) < o.fundo / 2) return false;
+  }
+  return true;
+}
 const DISTANCIA_CAMINHAO = 3.2;
 const RUA_DO_CAMINHAO_Z = (3 - LINHAS / 2 + 0.5) * TAM; // pista de cima da rua de cima
 
@@ -213,31 +246,173 @@ function Cenario() {
   );
 }
 
-// ===== GALPÃO DA COOPERATIVA ECOLIMPO =====
+// ===== GALPÃO DA COOPERATIVA ECOLIMPO (por dentro e por fora) =====
+// Medidas a partir do centro do galpão. A frente (portão) fica virada para a rua (+z).
+const MEIO_L = G_LARG / 2;
+const MEIO_F = G_FUNDO / 2;
+const ALTURA_PAREDE = 4;
+
+// Cooperado trabalhando na esteira (boneco de blocos com o uniforme da Ecolimpo)
+function Cooperado3D({ x, z, atraso, pele }: { x: number; z: number; atraso: number; pele: string }) {
+  const bracoE = useRef<any>(null);
+  const bracoD = useRef<any>(null);
+  useFrame(({ clock }: any) => {
+    // braços pegando material da esteira, um de cada vez
+    const t = clock.getElapsedTime() * 3 + atraso;
+    if (bracoE.current) bracoE.current.rotation.x = -0.6 + Math.sin(t) * 0.5;
+    if (bracoD.current) bracoD.current.rotation.x = -0.6 - Math.sin(t) * 0.5;
+  });
+  return (
+    <group position={[x, 0.27, z]}>
+      <Caixa p={[-0.22, 0.5, 0]} t={[0.36, 1.0, 0.36]} cor="#2F3E5C" />
+      <Caixa p={[0.22, 0.5, 0]} t={[0.36, 1.0, 0.36]} cor="#2F3E5C" />
+      <Caixa p={[0, 1.6, 0]} t={[0.95, 1.2, 0.5]} cor={CORES.azul} />
+      {/* colete verde de segurança */}
+      <Caixa p={[0, 1.6, 0.02]} t={[0.97, 0.25, 0.52]} cor={CORES.verde} />
+      <group ref={bracoE} position={[-0.65, 2.1, 0]}>
+        <Caixa p={[0, -0.45, 0]} t={[0.32, 0.9, 0.32]} cor={CORES.azul} />
+        {/* luva */}
+        <Caixa p={[0, -0.95, 0]} t={[0.34, 0.2, 0.34]} cor="#F5D33A" />
+      </group>
+      <group ref={bracoD} position={[0.65, 2.1, 0]}>
+        <Caixa p={[0, -0.45, 0]} t={[0.32, 0.9, 0.32]} cor={CORES.azul} />
+        <Caixa p={[0, -0.95, 0]} t={[0.34, 0.2, 0.34]} cor="#F5D33A" />
+      </group>
+      <Caixa p={[0, 2.6, 0]} t={[0.75, 0.75, 0.75]} cor={pele} />
+      <Caixa p={[-0.16, 2.68, 0.38]} t={[0.1, 0.1, 0.02]} cor="#1B1B1B" />
+      <Caixa p={[0.16, 2.68, 0.38]} t={[0.1, 0.1, 0.02]} cor="#1B1B1B" />
+      {/* boné verde */}
+      <Caixa p={[0, 3.05, 0]} t={[0.8, 0.18, 0.8]} cor={CORES.verde} />
+      <Caixa p={[0, 2.98, 0.52]} t={[0.75, 0.07, 0.35]} cor={CORES.verde} />
+    </group>
+  );
+}
+
+// Material andando em cima da esteira (volta para o começo quando chega no fim)
+const NA_ESTEIRA = [
+  { cor: "#C98B4E", t: [0.7, 0.45, 0.6] }, // papelão
+  { cor: "#BFE6FF", t: [0.3, 0.6, 0.3] }, // garrafa PET
+  { cor: "#D92B2B", t: [0.25, 0.4, 0.25] }, // latinha
+  { cor: "#2E9E44", t: [0.3, 0.7, 0.3] }, // garrafa de vidro
+  { cor: "#EFEFEF", t: [0.7, 0.15, 0.5] }, // jornal
+  { cor: "#F4F4F4", t: [0.5, 0.4, 0.4] }, // sacola
+];
+const ESTEIRA = { x: 0, z: -1.6, comp: 12 };
+
+function MaterialNaEsteira() {
+  const grupo = useRef<any>(null);
+  useFrame(({ clock }: any) => {
+    if (!grupo.current) return;
+    const t = clock.getElapsedTime();
+    grupo.current.children.forEach((filho: any, i: number) => {
+      // cada objeto começa num lugar diferente e anda da esquerda para a direita
+      const andou = (t * 1.2 + i * (ESTEIRA.comp / NA_ESTEIRA.length)) % ESTEIRA.comp;
+      filho.position.x = ESTEIRA.x - ESTEIRA.comp / 2 + andou;
+    });
+  });
+  return (
+    <group ref={grupo}>
+      {NA_ESTEIRA.map((m, i) => (
+        <mesh key={i} position={[0, 1.05 + m.t[1] / 2, ESTEIRA.z]}>
+          <boxGeometry args={m.t as any} />
+          <meshLambertMaterial color={m.cor} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+// Rolinhos da esteira girando (dá a sensação de que ela está ligada)
+function Rolos() {
+  const grupo = useRef<any>(null);
+  useFrame((_: any, delta: number) => {
+    if (!grupo.current) return;
+    grupo.current.children.forEach((r: any) => (r.rotation.x -= delta * 4));
+  });
+  return (
+    <group ref={grupo}>
+      {[-6, 6].map((x) => (
+        <mesh key={x} position={[ESTEIRA.x + x, 0.95, ESTEIRA.z]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.18, 0.18, 1.7, 8]} />
+          <meshLambertMaterial color="#9AA3AD" />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function Galpao() {
+  const telhado = useRef<any>(null);
+  const quadrado = useRef<any>(null);
+  useFrame(({ clock }: any) => {
+    // o telhado some quando a criança entra, para a câmera ver lá dentro
+    if (telhado.current) telhado.current.visible = !posicaoJogador.dentro;
+    // o quadrado amarelo pisca devagar
+    if (quadrado.current) quadrado.current.material.opacity = 0.65 + Math.sin(clock.getElapsedTime() * 4) * 0.3;
+  });
+  const ladoPortao = (MEIO_L + G_PORTAO / 2) / 2; // centro de cada pedaço da parede da frente
+  const largPedaco = MEIO_L - G_PORTAO / 2;
   return (
     <group position={[GALPAO.x, 0, GALPAO.z]}>
       {/* chão de cimento */}
-      <Caixa p={[0, 0.27, 0]} t={[7.8, 0.04, 7.8]} cor="#BDBDBD" />
-      {/* paredes */}
-      <Caixa p={[0, 2.3, -0.4]} t={[7.2, 4.0, 6.6]} cor="#F2F2F2" />
-      {/* faixa verde e telhado azul (cores da Ecolimpo) */}
-      <Caixa p={[0, 3.9, -0.4]} t={[7.3, 0.5, 6.7]} cor={CORES.verde} />
-      <Caixa p={[0, 4.55, -0.4]} t={[7.8, 0.4, 7.2]} cor={CORES.azul} />
-      {/* portão grande na frente */}
-      <Caixa p={[0, 1.7, 2.92]} t={[3.6, 2.8, 0.1]} cor="#4A4A4A" />
-      {[-1.2, -0.4, 0.4, 1.2].map((x) => (
-        <Caixa key={x} p={[x, 1.7, 2.98]} t={[0.08, 2.8, 0.04]} cor="#6E6E6E" />
-      ))}
-      {/* placa em cima do portão (azul e verde) */}
-      <Caixa p={[0, 3.45, 2.95]} t={[4.6, 0.8, 0.12]} cor={CORES.azul} />
-      <Caixa p={[-1.2, 3.45, 3.02]} t={[1.6, 0.3, 0.04]} cor={CORES.branco} />
-      <Caixa p={[0.9, 3.45, 3.02]} t={[1.8, 0.3, 0.04]} cor={CORES.verde} />
-      {/* fardos de material reciclável ao lado */}
-      <Caixa p={[-3.0, 0.75, 3.2]} t={[1.0, 1.0, 1.0]} cor="#C98B4E" />
-      <Caixa p={[-3.0, 1.75, 3.2]} t={[0.9, 1.0, 0.9]} cor="#BFE6FF" />
-      <Caixa p={[3.0, 0.75, 3.2]} t={[1.0, 1.0, 1.0]} cor="#C9CED6" />
-      <Caixa p={[3.0, 1.75, 3.2]} t={[0.9, 1.0, 0.9]} cor="#D92B2B" />
+      <Caixa p={[0, 0.27, 0]} t={[G_LARG, 0.04, G_FUNDO]} cor="#BDBDBD" />
+      {/* faixas amarelas de segurança no chão, em volta da esteira */}
+      <Caixa p={[ESTEIRA.x, 0.3, ESTEIRA.z + 1.15]} t={[12.6, 0.02, 0.12]} cor="#F5D33A" />
+
+      {/* paredes: fundo, lados e frente (com o portão aberto no meio) */}
+      <Caixa p={[0, ALTURA_PAREDE / 2, -MEIO_F + G_PAREDE / 2]} t={[G_LARG, ALTURA_PAREDE, G_PAREDE]} cor="#F2F2F2" />
+      <Caixa p={[-MEIO_L + G_PAREDE / 2, ALTURA_PAREDE / 2, 0]} t={[G_PAREDE, ALTURA_PAREDE, G_FUNDO]} cor="#F2F2F2" />
+      <Caixa p={[MEIO_L - G_PAREDE / 2, ALTURA_PAREDE / 2, 0]} t={[G_PAREDE, ALTURA_PAREDE, G_FUNDO]} cor="#F2F2F2" />
+      <Caixa p={[-ladoPortao, ALTURA_PAREDE / 2, MEIO_F - G_PAREDE / 2]} t={[largPedaco, ALTURA_PAREDE, G_PAREDE]} cor="#F2F2F2" />
+      <Caixa p={[ladoPortao, ALTURA_PAREDE / 2, MEIO_F - G_PAREDE / 2]} t={[largPedaco, ALTURA_PAREDE, G_PAREDE]} cor="#F2F2F2" />
+      {/* faixa verde em volta, em cima das paredes */}
+      <Caixa p={[0, ALTURA_PAREDE - 0.25, -MEIO_F + G_PAREDE / 2]} t={[G_LARG + 0.05, 0.5, G_PAREDE + 0.05]} cor={CORES.verde} />
+      <Caixa p={[-ladoPortao, ALTURA_PAREDE - 0.25, MEIO_F - G_PAREDE / 2]} t={[largPedaco + 0.05, 0.5, G_PAREDE + 0.05]} cor={CORES.verde} />
+      <Caixa p={[ladoPortao, ALTURA_PAREDE - 0.25, MEIO_F - G_PAREDE / 2]} t={[largPedaco + 0.05, 0.5, G_PAREDE + 0.05]} cor={CORES.verde} />
+      {/* viga em cima do portão, com a placa azul e verde */}
+      <Caixa p={[0, ALTURA_PAREDE - 0.4, MEIO_F - G_PAREDE / 2]} t={[G_PORTAO, 0.8, G_PAREDE]} cor={CORES.azul} />
+      <Caixa p={[-1.0, ALTURA_PAREDE - 0.4, MEIO_F + 0.02]} t={[1.6, 0.3, 0.04]} cor={CORES.branco} />
+      <Caixa p={[1.0, ALTURA_PAREDE - 0.4, MEIO_F + 0.02]} t={[1.6, 0.3, 0.04]} cor={CORES.verde} />
+      {/* portão de enrolar, aberto (enrolado lá em cima) */}
+      <Cilindro p={[0, ALTURA_PAREDE - 0.95, MEIO_F - 0.1]} r={0.3} h={G_PORTAO} cor="#6E6E6E" rot={[0, 0, Math.PI / 2]} />
+
+      {/* telhado azul (some quando a criança entra) */}
+      <group ref={telhado}>
+        <Caixa p={[0, ALTURA_PAREDE + 0.2, 0]} t={[G_LARG + 0.6, 0.4, G_FUNDO + 0.6]} cor={CORES.azul} />
+      </group>
+
+      {/* ===== ESTEIRA ===== */}
+      {/* pés */}
+      {[-5.5, -2, 2, 5.5].map((x) =>
+        [-0.6, 0.6].map((dz) => <Caixa key={`${x}${dz}`} p={[ESTEIRA.x + x, 0.55, ESTEIRA.z + dz]} t={[0.15, 0.6, 0.15]} cor="#4A4A4A" />)
+      )}
+      {/* corpo e borracha preta */}
+      <Caixa p={[ESTEIRA.x, 0.95, ESTEIRA.z]} t={[ESTEIRA.comp, 0.3, 1.7]} cor="#9AA3AD" />
+      <Caixa p={[ESTEIRA.x, 1.02, ESTEIRA.z]} t={[ESTEIRA.comp - 0.2, 0.08, 1.4]} cor="#2B2B2B" />
+      {/* bordas verdes da esteira */}
+      <Caixa p={[ESTEIRA.x, 1.15, ESTEIRA.z + 0.8]} t={[ESTEIRA.comp, 0.2, 0.1]} cor={CORES.verde} />
+      <Caixa p={[ESTEIRA.x, 1.15, ESTEIRA.z - 0.8]} t={[ESTEIRA.comp, 0.2, 0.1]} cor={CORES.verde} />
+      <Rolos />
+      <MaterialNaEsteira />
+
+      {/* cooperados atrás da esteira, de frente para a criança */}
+      <Cooperado3D x={-2.8} z={-2.9} atraso={0} pele="#C98B5A" />
+      <Cooperado3D x={0.4} z={-2.9} atraso={1.5} pele="#8D5A3A" />
+      <Cooperado3D x={3.6} z={-2.9} atraso={3} pele="#E0B08A" />
+
+      {/* fardos e bags de material já separado */}
+      <Caixa p={[-6.6, 0.75, 2.6]} t={[1.4, 1.0, 1.4]} cor="#C98B4E" />
+      <Caixa p={[-6.6, 1.75, 2.6]} t={[1.3, 1.0, 1.3]} cor="#B07A40" />
+      <Caixa p={[6.6, 0.75, 2.6]} t={[1.4, 1.0, 1.4]} cor="#C9CED6" />
+      <Caixa p={[6.6, 1.75, 2.6]} t={[1.3, 1.0, 1.3]} cor="#AEB4BC" />
+      <Caixa p={[6.6, 0.95, -2.8]} t={[1.5, 1.4, 1.5]} cor="#FFFFFF" />
+      <Caixa p={[6.6, 1.2, -2.8]} t={[1.52, 0.2, 1.52]} cor="#D92B2B" />
+
+      {/* quadrado amarelo: "deixe o material aqui" */}
+      <mesh ref={quadrado} position={[ENTREGA.x - GALPAO.x, 0.31, ENTREGA.z - GALPAO.z]}>
+        <boxGeometry args={[2.2, 0.03, 2.2]} />
+        <meshLambertMaterial color="#F5D33A" transparent opacity={0.8} />
+      </mesh>
     </group>
   );
 }
@@ -247,7 +422,7 @@ function Galpao() {
 const posicaoCaminhao = { x: 999, z: 999 };
 // Onde o jogador está agora (o personagem e o mini-mapa usam)
 // "pularCamera" = coloca a câmera direto atrás do personagem, sem deslizar pelo bairro
-const posicaoJogador = { x: INICIO.x, z: INICIO.z, angulo: Math.PI, pularCamera: true };
+const posicaoJogador = { x: INICIO.x, z: INICIO.z, angulo: Math.PI, pularCamera: true, dentro: false };
 
 // Coloca o personagem de volta no começo do bairro
 function voltarAoInicio() {
@@ -479,10 +654,10 @@ function ObjetoNoChao({ x, z, nome }: { x: number; z: number; nome: string }) {
 function SetaGalpao() {
   const ref = useRef<any>(null);
   useFrame(({ clock }: any) => {
-    if (ref.current) ref.current.position.y = 7.5 + Math.sin(clock.getElapsedTime() * 3) * 0.5;
+    if (ref.current) ref.current.position.y = 6.2 + Math.sin(clock.getElapsedTime() * 3) * 0.5;
   });
   return (
-    <mesh ref={ref} position={[ENTREGA.x, 7.5, ENTREGA.z - 1]} rotation={[Math.PI, 0, 0]}>
+    <mesh ref={ref} position={[ENTREGA.x, 6.2, ENTREGA.z]} rotation={[Math.PI, 0, 0]}>
       <coneGeometry args={[1.0, 1.6, 4]} />
       <meshLambertMaterial color="#F5D33A" />
     </mesh>
@@ -555,15 +730,19 @@ function Personagem({
     if (bracoE.current) bracoE.current.rotation.x = -balanco;
     if (bracoD.current) bracoD.current.rotation.x = balanco;
 
-    // Câmera atrás e um pouco acima do personagem
-    const alvoX = p.x - Math.sin(p.angulo) * 6;
-    const alvoZ = p.z - Math.cos(p.angulo) * 6;
+    // Câmera atrás e um pouco acima do personagem.
+    // Dentro do galpão ela chega mais perto e sobe (e o telhado some), para ver tudo lá dentro.
+    p.dentro = noGalpao(p.x, p.z);
+    const distancia = p.dentro ? 3.2 : 6;
+    const alturaCamera = p.dentro ? 8 : 4.5;
+    const alvoX = p.x - Math.sin(p.angulo) * distancia;
+    const alvoZ = p.z - Math.cos(p.angulo) * distancia;
     // (a câmera segue suave; só "pula" quando o jogo recomeça)
     const suave = p.pularCamera ? 1 : 0.1;
     p.pularCamera = false;
     camera.position.x += (alvoX - camera.position.x) * suave;
     camera.position.z += (alvoZ - camera.position.z) * suave;
-    camera.position.y += (4.5 - camera.position.y) * suave;
+    camera.position.y += (alturaCamera - camera.position.y) * suave;
     camera.lookAt(p.x, 1.6, p.z);
   });
 
@@ -706,6 +885,7 @@ function MiniMapa({ lixos, mostrarDestino }: { lixos: Lixo[]; mostrarDestino: bo
   const eu = paraTela(posicaoJogador.x, posicaoJogador.z);
   const caminhao = paraTela(posicaoCaminhao.x, posicaoCaminhao.z);
   const galpao = paraTela(GALPAO.x, GALPAO.z);
+  const entrega = paraTela(ENTREGA.x, ENTREGA.z);
   const caminhaoNaTela = caminhao.left > 0 && caminhao.left < COLUNAS * PIXEL;
 
   return (
@@ -721,7 +901,7 @@ function MiniMapa({ lixos, mostrarDestino }: { lixos: Lixo[]; mostrarDestino: bo
       {/* caminhão */}
       {caminhaoNaTela && <Text style={[estilos.iconeMini, { left: caminhao.left - 7, top: caminhao.top - 8 }]}>🚛</Text>}
       {/* destino piscando quando é hora da missão */}
-      {mostrarDestino && <View style={[estilos.destino, { left: galpao.left - 10, top: galpao.top + PIXEL - 4 }]} />}
+      {mostrarDestino && <View style={[estilos.destino, { left: entrega.left - 6, top: entrega.top - 6 }]} />}
       {/* eu (com uma setinha para onde estou olhando) */}
       <View
         style={[
@@ -943,7 +1123,7 @@ export default function Jogo3D() {
         <View style={estilos.aviso}>
           <Text style={estilos.textoAviso}>Tudo separado! 🎉 Missão: entregue o material!</Text>
           <Text style={estilos.textoAvisoPequeno}>
-            Explore o bairro e encontre o galpão da Cooperativa Ecolimpo 🏭 ou alcance o caminhão da coleta 🚛.
+            Entre no galpão da Cooperativa Ecolimpo 🏭 e pise no quadrado amarelo da esteira, ou alcance o caminhão da coleta 🚛.
           </Text>
         </View>
       )}
@@ -1061,7 +1241,7 @@ const estilos = StyleSheet.create({
   pontoLixo: { position: "absolute", width: 7, height: 7, borderRadius: 4, backgroundColor: "#F5D33A", borderWidth: 1, borderColor: "#000" },
   pontoEu: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: "#FFFFFF", borderWidth: 2, borderColor: CORES.azul, alignItems: "center" },
   narizEu: { position: "absolute", bottom: -5, width: 4, height: 6, backgroundColor: CORES.azul },
-  destino: { position: "absolute", width: 20, height: 8, borderRadius: 4, backgroundColor: "#F5D33A", borderWidth: 1, borderColor: "#000" },
+  destino: { position: "absolute", width: 12, height: 12, borderRadius: 3, backgroundColor: "#F5D33A", borderWidth: 1, borderColor: "#000" },
   topo: { position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   placar: { backgroundColor: CORES.branco, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 20, borderWidth: 2, borderColor: CORES.azul, fontSize: 18, fontWeight: "bold", color: CORES.azul },
   botaoPequeno: { backgroundColor: CORES.branco, width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: CORES.azul, alignItems: "center", justifyContent: "center" },
