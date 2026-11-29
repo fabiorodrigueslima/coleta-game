@@ -2,7 +2,7 @@ import "../jogo/correcao-celular"; // precisa ser a PRIMEIRA linha: corrige o 3D
 import type { ThreeElements } from "@react-three/fiber"; // só para o VS Code entender as tags 3D
 import { useAudioPlayer } from "expo-audio";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { CORES, embaralhar, Item, ITENS, Lixeira, LIXEIRAS, sortearMensagem } from "../jogo/dados";
 
@@ -244,8 +244,17 @@ function Galpao() {
 // ===== CAMINHÃO DA COLETA (passa pela rua) =====
 // Onde o caminhão está agora (o personagem usa para saber se chegou perto)
 const posicaoCaminhao = { x: 999, z: 999 };
-// Onde o jogador está agora (o mini-mapa usa)
-const posicaoJogador = { x: INICIO.x, z: INICIO.z, angulo: Math.PI };
+// Onde o jogador está agora (o personagem e o mini-mapa usam)
+// "pularCamera" = coloca a câmera direto atrás do personagem, sem deslizar pelo bairro
+const posicaoJogador = { x: INICIO.x, z: INICIO.z, angulo: Math.PI, pularCamera: true };
+
+// Coloca o personagem de volta no começo do bairro
+function voltarAoInicio() {
+  posicaoJogador.x = INICIO.x;
+  posicaoJogador.z = INICIO.z;
+  posicaoJogador.angulo = Math.PI;
+  posicaoJogador.pularCamera = true;
+}
 
 function Caminhao() {
   const ref = useRef<any>(null);
@@ -489,7 +498,7 @@ function Personagem({
   onEntregou,
 }: {
   controle: React.MutableRefObject<Controle>;
-  lixos: Lixo[];
+  lixos: React.MutableRefObject<Lixo[]>; // lista sempre atualizada (sem atraso)
   onAchou: (l: Lixo) => void;
   onEntregou: (onde: "cooperativa" | "caminhao") => void;
 }) {
@@ -498,11 +507,11 @@ function Personagem({
   const pernaD = useRef<any>(null);
   const bracoE = useRef<any>(null);
   const bracoD = useRef<any>(null);
-  const pos = useRef({ x: INICIO.x, z: INICIO.z, angulo: Math.PI }); // começa olhando para a rua
 
   useFrame(({ camera, clock }: any, delta: number) => {
     const c = controle.current;
-    const p = pos.current;
+    const p = posicaoJogador;
+    const lista = lixos.current;
     const dt = Math.min(delta, 0.05);
     let andando = false;
 
@@ -517,13 +526,13 @@ function Personagem({
         andando = true;
       }
       // Chegou perto de um lixo?
-      const perto = lixos.find((l) => Math.hypot(l.x - p.x, l.z - p.z) < DISTANCIA_PEGAR);
+      const perto = lista.find((l) => Math.hypot(l.x - p.x, l.z - p.z) < DISTANCIA_PEGAR);
       if (perto) {
         c.pausado = true;
         onAchou(perto);
       }
       // Separou tudo? Pode entregar no galpão ou no caminhão!
-      if (lixos.length === 0) {
+      if (!c.pausado && lista.length === 0) {
         if (Math.hypot(ENTREGA.x - p.x, ENTREGA.z - p.z) < DISTANCIA_ENTREGA) {
           c.pausado = true;
           onEntregou("cooperativa");
@@ -533,10 +542,6 @@ function Personagem({
         }
       }
     }
-
-    posicaoJogador.x = p.x;
-    posicaoJogador.z = p.z;
-    posicaoJogador.angulo = p.angulo;
 
     if (corpo.current) {
       corpo.current.position.set(p.x, 0.25, p.z);
@@ -552,9 +557,12 @@ function Personagem({
     // Câmera atrás e um pouco acima do personagem
     const alvoX = p.x - Math.sin(p.angulo) * 6;
     const alvoZ = p.z - Math.cos(p.angulo) * 6;
-    camera.position.x += (alvoX - camera.position.x) * 0.1;
-    camera.position.z += (alvoZ - camera.position.z) * 0.1;
-    camera.position.y += (4.5 - camera.position.y) * 0.1;
+    // (a câmera segue suave; só "pula" quando o jogo recomeça)
+    const suave = p.pularCamera ? 1 : 0.1;
+    p.pularCamera = false;
+    camera.position.x += (alvoX - camera.position.x) * suave;
+    camera.position.z += (alvoZ - camera.position.z) * suave;
+    camera.position.y += (4.5 - camera.position.y) * suave;
     camera.lookAt(p.x, 1.6, p.z);
   });
 
@@ -665,6 +673,22 @@ function Joystick({ controle }: { controle: React.MutableRefObject<Controle> }) 
 // ===== MINI-MAPA (canto da tela) =====
 const PIXEL = 9; // tamanho de cada pedaço do bairro no mini-mapa
 
+// O desenho do bairro nunca muda, então é feito uma vez só (deixa o celular mais leve)
+const CORES_MINI: Record<string, string> = { R: "#5A5F66", S: "#D9D6CF", G: "#8CC152", A: "#2E9E44", C: "#C98B4E", E: CORES.azul };
+const DesenhoDoBairro = memo(function DesenhoDoBairro() {
+  return (
+    <>
+      {MAPA.map((linha, lin) => (
+        <View key={lin} style={{ flexDirection: "row" }}>
+          {linha.split("").map((l, col) => (
+            <View key={col} style={{ width: PIXEL, height: PIXEL, backgroundColor: CORES_MINI[l] ?? "#000" }} />
+          ))}
+        </View>
+      ))}
+    </>
+  );
+});
+
 function MiniMapa({ lixos, mostrarDestino }: { lixos: Lixo[]; mostrarDestino: boolean }) {
   // Atualiza o mini-mapa 8 vezes por segundo (é suficiente e não pesa)
   const [, setTique] = useState(0);
@@ -678,7 +702,6 @@ function MiniMapa({ lixos, mostrarDestino }: { lixos: Lixo[]; mostrarDestino: bo
     left: (x / TAM + COLUNAS / 2) * PIXEL,
     top: (z / TAM + LINHAS / 2) * PIXEL,
   });
-  const cores: Record<string, string> = { R: "#5A5F66", S: "#D9D6CF", G: "#8CC152", A: "#2E9E44", C: "#C98B4E", E: CORES.azul };
   const eu = paraTela(posicaoJogador.x, posicaoJogador.z);
   const caminhao = paraTela(posicaoCaminhao.x, posicaoCaminhao.z);
   const galpao = paraTela(GALPAO.x, GALPAO.z);
@@ -686,13 +709,7 @@ function MiniMapa({ lixos, mostrarDestino }: { lixos: Lixo[]; mostrarDestino: bo
 
   return (
     <View style={[estilos.miniMapa, { width: COLUNAS * PIXEL + 6, height: LINHAS * PIXEL + 6 }]}>
-      {MAPA.map((linha, lin) => (
-        <View key={lin} style={{ flexDirection: "row" }}>
-          {linha.split("").map((l, col) => (
-            <View key={col} style={{ width: PIXEL, height: PIXEL, backgroundColor: cores[l] ?? "#000" }} />
-          ))}
-        </View>
-      ))}
+      <DesenhoDoBairro />
       {/* cooperativa */}
       <Text style={[estilos.iconeMini, { left: galpao.left - 6, top: galpao.top - 8 }]}>🏭</Text>
       {/* lixo que falta pegar */}
@@ -720,7 +737,18 @@ function MiniMapa({ lixos, mostrarDestino }: { lixos: Lixo[]; mostrarDestino: bo
 // ===== TELA DO JOGO 3D =====
 export default function Jogo3D() {
   const controle = useRef<Controle>({ frente: 0, girar: 0, pausado: true });
-  const [lixos, setLixos] = useState<Lixo[]>(() => espalharLixo());
+  const [lixos, setLixosTela] = useState<Lixo[]>(() => espalharLixo());
+  // Cópia da lista que o personagem lê na hora (o estado do React chega com atraso no 3D,
+  // e isso fazia o mesmo lixo aparecer 2 vezes)
+  const lixosAgora = useRef<Lixo[]>(lixos);
+  function setLixos(novos: Lixo[]) {
+    lixosAgora.current = novos;
+    setLixosTela(novos);
+  }
+  // Ao abrir a tela, o personagem sempre começa no início do bairro
+  useEffect(() => {
+    voltarAoInicio();
+  }, []);
   const [atual, setAtual] = useState<Lixo | null>(null);
   const [mensagem, setMensagem] = useState("");
   const [acertou, setAcertou] = useState<boolean | null>(null);
@@ -754,22 +782,45 @@ export default function Jogo3D() {
       ArrowLeft: ["girar", 1], a: ["girar", 1], A: ["girar", 1],
       ArrowRight: ["girar", -1], d: ["girar", -1], D: ["girar", -1],
     };
+    // Guarda todas as teclas apertadas. Assim, soltar uma tecla não para o personagem
+    // se outra ainda estiver apertada (ex.: segurar W e soltar A).
+    const apertadas = new Set<string>();
+    function atualizar() {
+      let frente = 0;
+      let girar = 0;
+      apertadas.forEach((k) => {
+        const t = teclas[k];
+        if (t[0] === "frente") frente += t[1];
+        else girar += t[1];
+      });
+      controle.current.frente = Math.max(-1, Math.min(1, frente));
+      controle.current.girar = Math.max(-1, Math.min(1, girar));
+    }
     function apertou(e: KeyboardEvent) {
-      const t = teclas[e.key];
-      if (t) {
-        e.preventDefault();
-        (controle.current as any)[t[0]] = t[1];
-      }
+      if (!teclas[e.key]) return;
+      e.preventDefault();
+      apertadas.add(e.key);
+      atualizar();
     }
     function soltou(e: KeyboardEvent) {
-      const t = teclas[e.key];
-      if (t) (controle.current as any)[t[0]] = 0;
+      // solta a letra maiúscula e a minúscula (caso o Caps Lock mude no meio)
+      apertadas.delete(e.key);
+      apertadas.delete(e.key.toLowerCase());
+      apertadas.delete(e.key.toUpperCase());
+      atualizar();
     }
+    // Se a janela perder o foco com tecla apertada, para de andar
+    function perdeuFoco() {
+      apertadas.clear();
+      atualizar();
+    }
+    window.addEventListener("blur", perdeuFoco);
     window.addEventListener("keydown", apertou);
     window.addEventListener("keyup", soltou);
     return () => {
       window.removeEventListener("keydown", apertou);
       window.removeEventListener("keyup", soltou);
+      window.removeEventListener("blur", perdeuFoco);
     };
   }, []);
 
@@ -826,7 +877,15 @@ export default function Jogo3D() {
     setLixos(espalharLixo());
     setPontos(0);
     setEncontrados(0);
+    voltarAoInicio(); // antes, o personagem continuava lá no galpão
     controle.current.pausado = false;
+  }
+
+  function voltarAoMenu() {
+    tocar(somClique);
+    // se a página foi aberta direto pelo link, não tem "voltar": vai para o menu
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
   }
 
   function ligarDesligarMusica() {
@@ -856,7 +915,7 @@ export default function Jogo3D() {
           <ObjetoNoChao key={l.id} x={l.x} z={l.z} nome={l.nome} />
         ))}
         {levarParaCooperativa && <SetaGalpao />}
-        <Personagem controle={controle} lixos={lixos} onAchou={achou} onEntregou={entregou} />
+        <Personagem controle={controle} lixos={lixosAgora}onAchou={achou} onEntregou={entregou} />
       </Canvas>
 
       {/* Mini-mapa (canto de baixo, à direita) */}
@@ -965,7 +1024,7 @@ export default function Jogo3D() {
             <Pressable style={estilos.botao} onPress={jogarDeNovo}>
               <Text style={estilos.textoBotao}>Jogar de novo</Text>
             </Pressable>
-            <Pressable style={[estilos.botao, { backgroundColor: CORES.branco }]} onPress={() => router.back()}>
+            <Pressable style={[estilos.botao, { backgroundColor: CORES.branco }]} onPress={voltarAoMenu}>
               <Text style={estilos.textoBotao}>Voltar ao menu</Text>
             </Pressable>
           </View>
