@@ -81,7 +81,8 @@ const G_PORTAO = 4.4; // largura do portão aberto
 const OBSTACULOS = [
   { x: 0, z: -1.6, larg: 15.2, fundo: 1.9 }, // esteira (vai de parede a parede: ninguém passa para trás)
   { x: -6.6, z: 2.6, larg: 1.6, fundo: 1.6 }, // fardo de papelão
-  { x: 6.6, z: 2.6, larg: 1.6, fundo: 1.6 }, // fardo de latinhas
+  { x: 6.6, z: 2.6, larg: 1.6, fundo: 1.6 }, // pilha de fardos que saem da prensa
+  { x: 6.6, z: 0.4, larg: 1.9, fundo: 1.7 }, // prensa
   { x: 6.6, z: -2.8, larg: 1.6, fundo: 1.6 }, // bag de plástico
 ];
 // Quadrado amarelo onde a criança deixa o material (no começo da esteira)
@@ -341,6 +342,80 @@ function Rolos() {
   );
 }
 
+// ===== PRENSA =====
+// Ela aperta as garrafas PET até virar um fardo (bloco bem apertado).
+// A cada volta, um fardo novo aparece na pilha do lado. Quando tem 3, a pilha recomeça.
+const TEMPO_PRENSA = 4; // segundos para fazer um fardo
+
+function Prensa({ x, z }: { x: number; z: number }) {
+  const pistao = useRef<any>(null);
+  const material = useRef<any>(null);
+  const fardos = useRef<any>(null);
+  const luz = useRef<any>(null);
+  useFrame(({ clock }: any) => {
+    const t = clock.getElapsedTime();
+    const volta = t % TEMPO_PRENSA;
+    // 0 a 1,5 s: desce devagar apertando | 1,5 a 2 s: parado | 2 a 3 s: sobe | depois: espera encher
+    let descida = 0;
+    if (volta < 1.5) descida = volta / 1.5;
+    else if (volta < 2) descida = 1;
+    else if (volta < 3) descida = 1 - (volta - 2);
+    if (pistao.current) pistao.current.position.y = 2.75 - descida * 1.25;
+    // o material fica mais baixinho conforme é apertado
+    if (material.current) {
+      const altura = 1.3 - descida * 0.85;
+      material.current.scale.y = altura;
+      material.current.position.y = 0.4 + altura / 2;
+    }
+    // luz vermelha acesa enquanto aperta (segurança!)
+    if (luz.current) luz.current.material.color.set(descida > 0 ? "#FF3B30" : "#5A1A17");
+    // pilha de fardos prontos (1, 2, 3 e recomeça)
+    const prontos = Math.floor(t / TEMPO_PRENSA) % 4;
+    if (fardos.current) fardos.current.children.forEach((f: any, i: number) => (f.visible = i < prontos));
+  });
+  return (
+    <group>
+      <group position={[x, 0.27, z]}>
+        {/* base e as 4 colunas de aço */}
+        <Caixa p={[0, 0.07, 0]} t={[1.8, 0.14, 1.6]} cor="#4A4A4A" />
+        {[[-0.8, -0.7], [0.8, -0.7], [-0.8, 0.7], [0.8, 0.7]].map(([cx, cz], i) => (
+          <Caixa key={i} p={[cx, 1.6, cz]} t={[0.18, 3.2, 0.18]} cor={CORES.verde} />
+        ))}
+        {/* tampa de cima e o cilindro hidráulico */}
+        <Caixa p={[0, 3.25, 0]} t={[1.8, 0.2, 1.6]} cor={CORES.azul} />
+        <Cilindro p={[0, 3.7, 0]} r={0.25} h={0.8} cor="#9AA3AD" />
+        {/* placa de cima que desce e aperta */}
+        <group ref={pistao} position={[0, 2.75, 0]}>
+          <Caixa p={[0, 0, 0]} t={[1.4, 0.15, 1.2]} cor="#6E6E6E" />
+          <Cilindro p={[0, 0.25, 0]} r={0.12} h={0.5} cor="#C9CED6" />
+        </group>
+        {/* garrafas PET sendo apertadas (azul clarinho) */}
+        <mesh ref={material} position={[0, 1.05, 0]}>
+          <boxGeometry args={[1.3, 1, 1.1]} />
+          <meshLambertMaterial color="#BFE6FF" />
+        </mesh>
+        {/* parede de trás da prensa */}
+        <Caixa p={[0, 1.6, -0.75]} t={[1.6, 3.0, 0.06]} cor="#7D8590" />
+        {/* luz de segurança */}
+        <mesh ref={luz} position={[0.9, 3.25, 0.82]}>
+          <boxGeometry args={[0.22, 0.22, 0.12]} />
+          <meshLambertMaterial color="#5A1A17" />
+        </mesh>
+      </group>
+      {/* pilha de fardos prontos, com fitas pretas em volta */}
+      <group ref={fardos} position={[x, 0.27, z + 2.2]}>
+        {[0, 1, 2].map((i) => (
+          <group key={i} position={[0, 0.4 + i * 0.82, 0]} rotation={[0, i * 0.25, 0]}>
+            <Caixa p={[0, 0, 0]} t={[1.3, 0.8, 1.1]} cor="#9FD3F5" />
+            <Caixa p={[-0.35, 0, 0]} t={[0.06, 0.82, 1.12]} cor="#1B1B1B" />
+            <Caixa p={[0.35, 0, 0]} t={[0.06, 0.82, 1.12]} cor="#1B1B1B" />
+          </group>
+        ))}
+      </group>
+    </group>
+  );
+}
+
 function Galpao() {
   const telhado = useRef<any>(null);
   const quadrado = useRef<any>(null);
@@ -403,8 +478,8 @@ function Galpao() {
       {/* fardos e bags de material já separado */}
       <Caixa p={[-6.6, 0.75, 2.6]} t={[1.4, 1.0, 1.4]} cor="#C98B4E" />
       <Caixa p={[-6.6, 1.75, 2.6]} t={[1.3, 1.0, 1.3]} cor="#B07A40" />
-      <Caixa p={[6.6, 0.75, 2.6]} t={[1.4, 1.0, 1.4]} cor="#C9CED6" />
-      <Caixa p={[6.6, 1.75, 2.6]} t={[1.3, 1.0, 1.3]} cor="#AEB4BC" />
+      {/* prensa de garrafa PET (a pilha de fardos prontos fica do lado) */}
+      <Prensa x={6.6} z={0.4} />
       <Caixa p={[6.6, 0.95, -2.8]} t={[1.5, 1.4, 1.5]} cor="#FFFFFF" />
       <Caixa p={[6.6, 1.2, -2.8]} t={[1.52, 0.2, 1.52]} cor="#D92B2B" />
 
@@ -423,6 +498,9 @@ const posicaoCaminhao = { x: 999, z: 999 };
 // Onde o jogador está agora (o personagem e o mini-mapa usam)
 // "pularCamera" = coloca a câmera direto atrás do personagem, sem deslizar pelo bairro
 const posicaoJogador = { x: INICIO.x, z: INICIO.z, angulo: Math.PI, pularCamera: true, dentro: false };
+
+// Para onde a câmera está olhando (muda devagar, para não dar tranco)
+const olhar = { x: INICIO.x, z: INICIO.z };
 
 // Coloca o personagem de volta no começo do bairro
 function voltarAoInicio() {
@@ -743,7 +821,13 @@ function Personagem({
     camera.position.x += (alvoX - camera.position.x) * suave;
     camera.position.z += (alvoZ - camera.position.z) * suave;
     camera.position.y += (alturaCamera - camera.position.y) * suave;
-    camera.lookAt(p.x, 1.6, p.z);
+    // Dentro do galpão a câmera olha um pouco à frente do personagem (para ver a prensa e a esteira)
+    const frente = p.dentro ? 3 : 0;
+    const olharX = p.x + Math.sin(p.angulo) * frente;
+    const olharZ = p.z + Math.cos(p.angulo) * frente;
+    olhar.x += (olharX - olhar.x) * suave;
+    olhar.z += (olharZ - olhar.z) * suave;
+    camera.lookAt(olhar.x, 1.4, olhar.z);
   });
 
   return (
@@ -941,11 +1025,14 @@ export default function Jogo3D() {
   // recicláveis que a criança separou certo (vão para a esteira da cooperativa)
   const [separados, setSeparados] = useState<Item[]>([]);
   const [viuCooperativa, setViuCooperativa] = useState(false);
+  const [entregue, setEntregue] = useState(false);
+  const [entregouOnde, setEntregouOnde] = useState<"cooperativa" | "caminhao">("cooperativa");
 
   const somAcerto = useAudioPlayer(require("../../assets/sounds/acerto.wav"));
   const somErro = useAudioPlayer(require("../../assets/sounds/erro.wav"));
   const somClique = useAudioPlayer(require("../../assets/sounds/clique.wav"));
   const musica = useAudioPlayer(require("../../assets/sounds/musica.mp3"));
+  const somEsteira = useAudioPlayer(require("../../assets/sounds/esteira.wav"));
 
   useEffect(() => {
     musica.loop = true;
@@ -1007,6 +1094,34 @@ export default function Jogo3D() {
       window.removeEventListener("blur", perdeuFoco);
     };
   }, []);
+
+  // Som da esteira: só toca com a criança dentro do galpão.
+  // Lá dentro, a música fica mais baixinha para dar para ouvir a máquina.
+  useEffect(() => {
+    somEsteira.loop = true;
+    somEsteira.volume = 0.45;
+    let tocando = false;
+    const id = setInterval(() => {
+      const dentro = posicaoJogador.dentro;
+      const deveTocar = comecou && musicaLigada && dentro && !entregue;
+      if (deveTocar && !tocando) {
+        somEsteira.play();
+        tocando = true;
+      } else if (!deveTocar && tocando) {
+        somEsteira.pause();
+        tocando = false;
+      }
+      musica.volume = dentro ? 0.12 : 0.3;
+    }, 250);
+    return () => {
+      clearInterval(id);
+      try {
+        somEsteira.pause();
+      } catch {
+        // a tela já fechou: não tem o que pausar
+      }
+    };
+  }, [comecou, musicaLigada, entregue, somEsteira, musica]);
 
   function comecar() {
     tocar(somClique);
@@ -1081,8 +1196,6 @@ export default function Jogo3D() {
     setMusicaLigada(!musicaLigada);
   }
 
-  const [entregue, setEntregue] = useState(false);
-  const [entregouOnde, setEntregouOnde] = useState<"cooperativa" | "caminhao">("cooperativa");
   const levarParaCooperativa = comecou && lixos.length === 0 && !entregue; // falta só entregar
   const acabou = entregue;
   useEffect(() => {
