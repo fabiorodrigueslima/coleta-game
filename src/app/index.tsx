@@ -1,6 +1,6 @@
 import { useAudioPlayer } from "expo-audio";
 import { useEffect, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 // As lixeiras do jogo
 type Lixeira = "papel" | "plastico" | "metal" | "vidro" | "comum";
@@ -61,8 +61,8 @@ function sortearMensagem(): string {
   return MENSAGENS[Math.floor(Math.random() * MENSAGENS.length)];
 }
 
-// Mistura a lista para cada partida ser diferente
-function embaralhar(lista: Item[]): Item[] {
+// Mistura uma lista (serve para objetos e para posições do mapa)
+function embaralhar<T>(lista: T[]): T[] {
   const copia = [...lista];
   for (let i = copia.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -71,14 +71,65 @@ function embaralhar(lista: Item[]): Item[] {
   return copia;
 }
 
+// ===== MAPA =====
+const COLUNAS = 8;
+const LINHAS = 8;
+const QUANTIDADE_OBJETOS = 8; // quantos objetos aparecem em cada partida
+const QUANTIDADE_ARVORES = 8; // árvores são obstáculos: não dá para passar
+
+type Posicao = { x: number; y: number };
+type ObjetoNoMapa = Item & Posicao & { id: number };
+type Mapa = { arvores: Posicao[]; objetos: ObjetoNoMapa[] };
+
+const INICIO: Posicao = { x: 0, y: 0 }; // onde o jogador começa
+
+function mesmaPosicao(a: Posicao, b: Posicao) {
+  return a.x === b.x && a.y === b.y;
+}
+
+// Confere se o jogador consegue chegar em todos os objetos (sem ficar preso pelas árvores)
+function todosAlcancaveis(arvores: Posicao[], objetos: Posicao[]) {
+  const visitados = new Set<string>([`${INICIO.x},${INICIO.y}`]);
+  const fila: Posicao[] = [INICIO];
+  while (fila.length > 0) {
+    const p = fila.shift()!;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = { x: p.x + dx, y: p.y + dy };
+      const chave = `${n.x},${n.y}`;
+      const fora = n.x < 0 || n.y < 0 || n.x >= COLUNAS || n.y >= LINHAS;
+      if (fora || visitados.has(chave) || arvores.some((a) => mesmaPosicao(a, n))) continue;
+      visitados.add(chave);
+      fila.push(n);
+    }
+  }
+  return objetos.every((o) => visitados.has(`${o.x},${o.y}`));
+}
+
+// Cria um mapa novo: espalha objetos e árvores em lugares sorteados
+function criarMapa(): Mapa {
+  const livres: Posicao[] = [];
+  for (let y = 0; y < LINHAS; y++) {
+    for (let x = 0; x < COLUNAS; x++) {
+      if (!mesmaPosicao({ x, y }, INICIO)) livres.push({ x, y });
+    }
+  }
+  while (true) {
+    const posicoes = embaralhar(livres);
+    const escolhidos = embaralhar(ITENS).slice(0, QUANTIDADE_OBJETOS);
+    const objetos = escolhidos.map((item, i) => ({ ...item, ...posicoes[i], id: i }));
+    const arvores = posicoes.slice(QUANTIDADE_OBJETOS, QUANTIDADE_OBJETOS + QUANTIDADE_ARVORES);
+    if (todosAlcancaveis(arvores, objetos)) return { arvores, objetos };
+  }
+}
+
 export default function Jogo() {
-  // Começa na ordem normal e mistura só depois que a tela abre.
-  // (Se misturar antes, a versão web dá erro de "Hydration".)
-  const [itens, setItens] = useState<Item[]>(ITENS);
-  useEffect(() => {
-    setItens(embaralhar(ITENS));
-  }, []);
-  const [posicao, setPosicao] = useState(0); // qual objeto está na tela
+  const { width } = useWindowDimensions();
+  const tamanhoCelula = Math.min(48, Math.floor((width - 32) / COLUNAS));
+
+  const [mapa, setMapa] = useState<Mapa>(() => criarMapa());
+  const [jogador, setJogador] = useState<Posicao>(INICIO);
+  const [objetoAtual, setObjetoAtual] = useState<ObjetoNoMapa | null>(null); // objeto que o jogador pegou
+  const [encontrados, setEncontrados] = useState(0);
   const [pontos, setPontos] = useState(0);
   const [mensagem, setMensagem] = useState("");
   const [acertou, setAcertou] = useState<boolean | null>(null);
@@ -98,6 +149,11 @@ export default function Jogo() {
     musica.loop = true;
     musica.volume = 0.3;
   }, [musica]);
+
+  function tocar(som: typeof somAcerto) {
+    som.seekTo(0); // volta para o começo, para tocar de novo
+    som.play();
+  }
 
   function comecar() {
     tocar(somClique);
@@ -121,31 +177,61 @@ export default function Jogo() {
     setMusicaLigada(!musicaLigada);
   }
 
-  function tocar(som: typeof somAcerto) {
-    som.seekTo(0); // volta para o começo, para tocar de novo
-    som.play();
-  }
-
-  const acabou = posicao >= itens.length;
-  const item = itens[posicao];
-
-  function escolherLixeira(tipo: Lixeira) {
-    if (acertou !== null) return; // já respondeu este objeto
-    if (tipo === item.lixeira) {
-      tocar(somAcerto);
-      setPontos(pontos + 1);
-      setAcertou(true);
-      setMensagem("Muito bem! ♻️ " + item.explicacao);
-    } else {
-      tocar(somErro);
-      setAcertou(false);
-      setMensagem("Ops! ❌ " + item.explicacao);
+  // Anda uma casa no mapa (dx = esquerda/direita, dy = cima/baixo)
+  function mover(dx: number, dy: number) {
+    if (objetoAtual) return; // não anda enquanto escolhe a lixeira
+    const nova = { x: jogador.x + dx, y: jogador.y + dy };
+    if (nova.x < 0 || nova.y < 0 || nova.x >= COLUNAS || nova.y >= LINHAS) return; // fora do mapa
+    if (mapa.arvores.some((a) => mesmaPosicao(a, nova))) return; // árvore no caminho
+    setJogador(nova);
+    const achou = mapa.objetos.find((o) => mesmaPosicao(o, nova));
+    if (achou) {
+      tocar(somClique);
+      setObjetoAtual(achou);
     }
   }
 
-  function proximo() {
+  // No computador, também dá para andar com as setas do teclado
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    function teclado(e: KeyboardEvent) {
+      const direcoes: Record<string, [number, number]> = {
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+      };
+      const d = direcoes[e.key];
+      if (d) {
+        e.preventDefault();
+        mover(d[0], d[1]);
+      }
+    }
+    window.addEventListener("keydown", teclado);
+    return () => window.removeEventListener("keydown", teclado);
+  });
+
+  function escolherLixeira(tipo: Lixeira) {
+    if (!objetoAtual || acertou !== null) return; // já respondeu
+    if (tipo === objetoAtual.lixeira) {
+      tocar(somAcerto);
+      setPontos(pontos + 1);
+      setAcertou(true);
+      setMensagem("Muito bem! ♻️ " + objetoAtual.explicacao);
+    } else {
+      tocar(somErro);
+      setAcertou(false);
+      setMensagem("Ops! ❌ " + objetoAtual.explicacao);
+    }
+  }
+
+  // Depois da mensagem: tira o objeto do mapa e volta a andar
+  function continuar() {
+    if (!objetoAtual) return;
     tocar(somClique);
-    setPosicao(posicao + 1);
+    setMapa({ ...mapa, objetos: mapa.objetos.filter((o) => o.id !== objetoAtual.id) });
+    setEncontrados(encontrados + 1);
+    setObjetoAtual(null);
     setMensagem("");
     setAcertou(null);
   }
@@ -154,13 +240,18 @@ export default function Jogo() {
     tocar(somClique);
     setMensagemEducativa(sortearMensagem());
     setMostrarMensagem(true);
-    setItens(embaralhar(ITENS));
-    setPosicao(0);
+    setMapa(criarMapa());
+    setJogador(INICIO);
+    setObjetoAtual(null);
+    setEncontrados(0);
     setPontos(0);
     setMensagem("");
     setAcertou(null);
   }
 
+  const acabou = comecou && mapa.objetos.length === 0;
+
+  // ===== TELA DA LOGO + MENSAGEM EDUCATIVA =====
   if (mostrarMensagem) {
     return (
       <View style={estilos.tela}>
@@ -183,16 +274,18 @@ export default function Jogo() {
     );
   }
 
+  // ===== TELA INICIAL =====
   if (!comecou) {
     return (
       <View style={estilos.tela}>
         <Text style={estilos.emoji}>♻️</Text>
         <Text style={estilos.titulo}>Coleta Game</Text>
-        <Text style={estilos.texto}>Ajude a separar o lixo!</Text>
+        <Text style={estilos.texto}>Ajude a limpar o bairro!</Text>
         <View style={estilos.caixaRegras}>
-          <Text style={estilos.texto}>1. Veja o objeto que aparece na tela.</Text>
-          <Text style={estilos.texto}>2. Toque na lixeira certa.</Text>
-          <Text style={estilos.texto}>3. Cuidado com as pegadinhas! Nem tudo é reciclável.</Text>
+          <Text style={estilos.texto}>1. Ande pelo mapa com as setas.</Text>
+          <Text style={estilos.texto}>2. Encontre os objetos jogados no chão.</Text>
+          <Text style={estilos.texto}>3. Escolha a lixeira certa para cada um.</Text>
+          <Text style={estilos.texto}>4. Cuidado com as pegadinhas! Nem tudo é reciclável.</Text>
         </View>
         <Pressable style={estilos.botao} onPress={comecar}>
           <Text style={estilos.textoBotao}>Começar</Text>
@@ -201,12 +294,14 @@ export default function Jogo() {
     );
   }
 
+  // ===== FIM DE JOGO =====
   if (acabou) {
     return (
       <View style={estilos.tela}>
         <Text style={estilos.titulo}>Fim de jogo! 🎉</Text>
+        <Text style={estilos.texto}>Você deixou o bairro limpinho!</Text>
         <Text style={estilos.texto}>
-          Você acertou {pontos} de {itens.length}.
+          Acertou {pontos} de {QUANTIDADE_OBJETOS}.
         </Text>
         <Pressable style={estilos.botao} onPress={jogarDeNovo}>
           <Text style={estilos.textoBotao}>Jogar de novo</Text>
@@ -215,42 +310,99 @@ export default function Jogo() {
     );
   }
 
+  // ===== JOGO COM O MAPA =====
   return (
-    <View style={estilos.tela}>
+    <ScrollView contentContainerStyle={estilos.telaJogo}>
       <Pressable style={estilos.botaoMusica} onPress={ligarDesligarMusica}>
         <Text style={estilos.textoBotaoMusica}>{musicaLigada ? "🔊 Música" : "🔇 Música"}</Text>
       </Pressable>
       <Text style={estilos.titulo}>Coleta Game ♻️</Text>
       <Text style={estilos.texto}>
-        Pontos: {pontos} | Objeto {posicao + 1} de {itens.length}
+        Pontos: {pontos} | Encontrados: {encontrados} de {QUANTIDADE_OBJETOS}
       </Text>
 
-      <Text style={estilos.emoji}>{item.emoji}</Text>
-      <Text style={estilos.nomeItem}>{item.nome}</Text>
-      <Text style={estilos.texto}>Em qual lixeira vai?</Text>
-
-      <View style={estilos.lixeiras}>
-        {LIXEIRAS.map((l) => (
-          <Pressable
-            key={l.tipo}
-            style={[estilos.lixeira, { backgroundColor: l.cor }]}
-            onPress={() => escolherLixeira(l.tipo)}
-          >
-            <Text style={estilos.textoLixeira}>🗑️</Text>
-            <Text style={estilos.textoLixeira}>{l.nome}</Text>
-          </Pressable>
+      {/* O mapa: um quadriculado de grama */}
+      <View style={estilos.mapa}>
+        {Array.from({ length: LINHAS }).map((_, y) => (
+          <View key={y} style={estilos.linhaMapa}>
+            {Array.from({ length: COLUNAS }).map((_, x) => {
+              const pos = { x, y };
+              let conteudo = "";
+              if (mesmaPosicao(pos, jogador)) conteudo = "🧒";
+              else if (mapa.arvores.some((a) => mesmaPosicao(a, pos))) conteudo = "🌳";
+              else conteudo = mapa.objetos.find((o) => mesmaPosicao(o, pos))?.emoji ?? "";
+              return (
+                <View
+                  key={x}
+                  style={[
+                    estilos.celula,
+                    {
+                      width: tamanhoCelula,
+                      height: tamanhoCelula,
+                      backgroundColor: (x + y) % 2 === 0 ? "#CFE9A6" : "#BFE08C",
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: tamanhoCelula * 0.6 }}>{conteudo}</Text>
+                </View>
+              );
+            })}
+          </View>
         ))}
       </View>
 
-      {mensagem !== "" && (
-        <View style={[estilos.caixaMensagem, { backgroundColor: acertou ? "#d4f5dd" : "#fde2e2" }]}>
-          <Text style={estilos.texto}>{mensagem}</Text>
-          <Pressable style={estilos.botao} onPress={proximo}>
-            <Text style={estilos.textoBotao}>Próximo</Text>
+      {objetoAtual ? (
+        // Pegou um objeto: escolher a lixeira
+        <View style={estilos.painel}>
+          <Text style={estilos.texto}>Você encontrou:</Text>
+          <Text style={estilos.emojiMedio}>{objetoAtual.emoji}</Text>
+          <Text style={estilos.nomeItem}>{objetoAtual.nome}</Text>
+          {mensagem === "" ? (
+            <>
+              <Text style={estilos.texto}>Em qual lixeira vai?</Text>
+              <View style={estilos.lixeiras}>
+                {LIXEIRAS.map((l) => (
+                  <Pressable
+                    key={l.tipo}
+                    style={[estilos.lixeiraPequena, { backgroundColor: l.cor }]}
+                    onPress={() => escolherLixeira(l.tipo)}
+                  >
+                    <Text style={estilos.textoLixeiraPequena}>🗑️</Text>
+                    <Text style={estilos.textoLixeiraPequena}>{l.nome}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          ) : (
+            <View style={[estilos.caixaMensagem, { backgroundColor: acertou ? "#d4f5dd" : "#fde2e2" }]}>
+              <Text style={estilos.texto}>{mensagem}</Text>
+              <Pressable style={estilos.botao} onPress={continuar}>
+                <Text style={estilos.textoBotao}>Continuar</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      ) : (
+        // Andando: setas na tela
+        <View style={estilos.controles}>
+          <Pressable style={estilos.seta} onPress={() => mover(0, -1)}>
+            <Text style={estilos.textoSeta}>⬆️</Text>
           </Pressable>
+          <View style={estilos.linhaSetas}>
+            <Pressable style={estilos.seta} onPress={() => mover(-1, 0)}>
+              <Text style={estilos.textoSeta}>⬅️</Text>
+            </Pressable>
+            <Pressable style={estilos.seta} onPress={() => mover(0, 1)}>
+              <Text style={estilos.textoSeta}>⬇️</Text>
+            </Pressable>
+            <Pressable style={estilos.seta} onPress={() => mover(1, 0)}>
+              <Text style={estilos.textoSeta}>➡️</Text>
+            </Pressable>
+          </View>
+          <Text style={estilos.dica}>Ande até um objeto para pegar. No computador, use as setas do teclado.</Text>
         </View>
       )}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -266,20 +418,31 @@ const CORES = {
 
 const estilos = StyleSheet.create({
   tela: { flex: 1, alignItems: "center", justifyContent: "center", padding: 20, backgroundColor: CORES.fundo },
+  telaJogo: { flexGrow: 1, alignItems: "center", padding: 16, paddingTop: 56, backgroundColor: CORES.fundo },
   titulo: { fontSize: 30, fontWeight: "bold", marginBottom: 8, color: CORES.azul },
+  subtitulo: { fontSize: 22, fontWeight: "bold", textAlign: "center", color: CORES.azul, marginBottom: 6 },
   texto: { fontSize: 18, textAlign: "center", marginVertical: 4, color: CORES.preto },
+  dica: { fontSize: 14, textAlign: "center", marginTop: 8, color: CORES.preto, maxWidth: 360 },
   emoji: { fontSize: 90, marginTop: 16 },
+  emojiMedio: { fontSize: 56 },
   nomeItem: { fontSize: 22, fontWeight: "bold", textAlign: "center", color: CORES.preto },
-  lixeiras: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", marginTop: 16 },
-  lixeira: { width: 100, height: 100, margin: 6, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: 3, borderColor: CORES.preto },
-  textoLixeira: { color: CORES.branco, fontSize: 16, fontWeight: "bold", textAlign: "center" },
-  botaoMusica: { position: "absolute", top: 16, right: 16, backgroundColor: CORES.branco, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 20, borderWidth: 2, borderColor: CORES.azul },
-  textoBotaoMusica: { fontSize: 16, color: CORES.azul, fontWeight: "bold" },
   logo: { backgroundColor: CORES.branco, borderRadius: 16, padding: 12, marginBottom: 8, width: "100%", maxWidth: 420, alignItems: "center" },
   logoImagem: { width: "100%", height: 100 },
-  subtitulo: { fontSize: 22, fontWeight: "bold", textAlign: "center", color: CORES.azul, marginBottom: 6 },
+  mapa: { marginTop: 8, borderWidth: 3, borderColor: CORES.preto, borderRadius: 8, overflow: "hidden" },
+  linhaMapa: { flexDirection: "row" },
+  celula: { alignItems: "center", justifyContent: "center" },
+  controles: { alignItems: "center", marginTop: 12 },
+  linhaSetas: { flexDirection: "row" },
+  seta: { width: 64, height: 64, margin: 4, borderRadius: 12, backgroundColor: CORES.branco, borderWidth: 2, borderColor: CORES.azul, alignItems: "center", justifyContent: "center" },
+  textoSeta: { fontSize: 30 },
+  painel: { marginTop: 12, alignItems: "center", maxWidth: 420 },
+  lixeiras: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", marginTop: 8 },
+  lixeiraPequena: { width: 70, height: 70, margin: 4, borderRadius: 10, alignItems: "center", justifyContent: "center", borderWidth: 3, borderColor: CORES.preto },
+  textoLixeiraPequena: { color: CORES.branco, fontSize: 12, fontWeight: "bold", textAlign: "center" },
+  botaoMusica: { position: "absolute", top: 12, right: 12, backgroundColor: CORES.branco, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 20, borderWidth: 2, borderColor: CORES.azul, zIndex: 1 },
+  textoBotaoMusica: { fontSize: 16, color: CORES.azul, fontWeight: "bold" },
   caixaRegras: { marginVertical: 16, padding: 16, borderRadius: 12, backgroundColor: CORES.branco, maxWidth: 420, borderWidth: 2, borderColor: CORES.verde },
-  caixaMensagem: { marginTop: 16, padding: 16, borderRadius: 12, maxWidth: 400, alignItems: "center", borderWidth: 2, borderColor: CORES.preto },
+  caixaMensagem: { marginTop: 12, padding: 16, borderRadius: 12, maxWidth: 400, alignItems: "center", borderWidth: 2, borderColor: CORES.preto },
   botao: { marginTop: 12, backgroundColor: CORES.verde, paddingVertical: 12, paddingHorizontal: 28, borderRadius: 8, borderWidth: 2, borderColor: CORES.preto },
   textoBotao: { color: CORES.preto, fontSize: 18, fontWeight: "bold" }, // texto preto: lê melhor no verde claro
 });
